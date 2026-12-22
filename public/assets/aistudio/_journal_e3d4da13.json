@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797278656803,
+      "tag": "0000_create_loandesk_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797278699209,
+      "tag": "0001_stop_creating_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797279877619,
+      "tag": "0002_owner_role_and_blocking",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797279919527,
+      "tag": "0003_grant_owner_on_confirmed_signup",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797314332321,
+      "tag": "0004_tighten_role_and_block_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797316449087,
+      "tag": "0005_shared_lender_master_owner_only",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797404525999,
+      "tag": "0006_signup_name_and_mobile",
+      "breakpoints": true
+    }
+  ]
+}

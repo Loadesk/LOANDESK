@@ -1,0 +1,212 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Public Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-navy: var(--navy);
+  --color-teal: var(--teal);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+}
+
+:root {
+  --radius: 0.5rem;
+  --background: oklch(0.972 0.006 250);
+  --foreground: oklch(0.28 0.035 258);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.28 0.035 258);
+  --primary: oklch(0.47 0.13 258);
+  --primary-foreground: oklch(0.99 0.003 250);
+  --secondary: oklch(0.955 0.017 255);
+  --secondary-foreground: oklch(0.47 0.13 258);
+  --muted: oklch(0.965 0.006 250);
+  --muted-foreground: oklch(0.53 0.03 258);
+  --border: oklch(0.925 0.01 255);
+  --navy: oklch(0.26 0.045 255);
+  --teal: oklch(0.58 0.095 197);
+  --success: oklch(0.5 0.12 155);
+  --success-soft: oklch(0.955 0.04 155);
+  --warning: oklch(0.55 0.15 50);
+  --warning-soft: oklch(0.965 0.04 80);
+  --danger-soft: oklch(0.95 0.03 28);
+  --brand-gradient: linear-gradient(115deg, var(--navy), var(--primary));
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+@utility bg-brand-gradient {
+  background-image: var(--brand-gradient);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ld-table th,
+.ld-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.ld-table th {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-weight: 600;
+  font-size: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ld-table .num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ld-table tbody tr:hover {
+  background-color: oklch(0.985 0.004 250);
+}
+
+@keyframes ldFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ldCardReveal {
+  from {
+    opacity: 0;
+    transform: translateX(22px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes ldOrbFloat {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(18px, -14px) scale(1.06);
+  }
+}
+
+@keyframes ldEqBar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes ldSoftPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0);
+  }
+}
+
+.ld-anim-up {
+  animation: ldFadeSlideUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ld-anim-up-d1 {
+  animation: ldFadeSlideUp 0.52s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ld-anim-up-d2 {
+  animation: ldFadeSlideUp 0.52s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ld-anim-up-d3 {
+  animation: ldFadeSlideUp 0.52s 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ld-anim-card {
+  animation: ldCardReveal 0.6s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ld-anim-orb {
+  animation: ldOrbFloat 9s ease-in-out infinite;
+}
+.ld-anim-orb-slow {
+  animation: ldOrbFloat 13s ease-in-out infinite reverse;
+}
+.ld-anim-eq {
+  transform-origin: bottom;
+  animation: ldEqBar 0.85s ease-in-out infinite;
+}
+.ld-anim-pulse {
+  animation: ldSoftPulse 2.4s ease-in-out infinite;
+}
+
+.ld-studio-font {
+  font-family: "Plus Jakarta Sans", "Noto Sans Gujarati", "Public Sans", system-ui, sans-serif;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  .print-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-after: always;
+  }
+  .print-sheet:last-child {
+    page-break-after: auto;
+  }
+}

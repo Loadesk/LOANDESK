@@ -1,0 +1,279 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Advisor or prime owner account profile with contact details and access status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "enum": ["advisor", "owner"] },
+        "blocked": { "type": "boolean" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved"] },
+        "appCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "mobile", "role", "blocked", "appCount", "createdAt", "updatedAt"]
+    },
+    "Lender": {
+      "title": "Lender",
+      "description": "Shared lender policy master maintained exclusively by the prime owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "loanTypes": { "type": "array", "description": "Supported loan products (max 25)." },
+        "minCibil": { "type": "number" },
+        "minMonthlyIncome": { "type": "number" },
+        "minFoir": { "type": "number" },
+        "maxFoir": { "type": "number" },
+        "minLtv": { "type": "number" },
+        "maxLtv": { "type": "number" },
+        "minLoanAmount": { "type": "number" },
+        "maxLoanAmount": { "type": "number" },
+        "minRate": { "type": "number" },
+        "maxRate": { "type": "number" },
+        "minTenureMonths": { "type": "number" },
+        "maxTenureMonths": { "type": "number" },
+        "maxTenureYears": { "type": "number" },
+        "coverageAreas": { "type": "string", "maxLength": 500 },
+        "employmentTypes": { "type": "array", "description": "Accepted borrower profiles (max 10)." },
+        "minVintageMonths": { "type": "number" },
+        "processingFeeNote": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 2500 },
+        "productPolicies": { "type": "object", "description": "Optional per-product overrides for ROI, LTV, FOIR, and property-type LTV." },
+        "propertyLtvs": { "type": "object", "description": "Optional per-property-type LTV % overrides." },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "loanTypes",
+        "minCibil",
+        "minMonthlyIncome",
+        "minFoir",
+        "maxFoir",
+        "minLtv",
+        "maxLtv",
+        "minLoanAmount",
+        "maxLoanAmount",
+        "minRate",
+        "maxRate",
+        "minTenureMonths",
+        "maxTenureMonths",
+        "maxTenureYears",
+        "coverageAreas",
+        "employmentTypes",
+        "minVintageMonths",
+        "processingFeeNote",
+        "notes",
+        "productPolicies",
+        "propertyLtvs",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Application": {
+      "title": "Application",
+      "description": "Per-advisor loan application and workflow stage record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "pan": { "type": "string", "maxLength": 20 },
+        "constitution": { "type": "string", "maxLength": 80 },
+        "loanType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lenderName": { "type": "string", "maxLength": 120 },
+        "requestedAmount": { "type": "number" },
+        "sanctionedAmount": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "tenureMonths": { "type": "number" },
+        "leadSource": { "type": "string", "maxLength": 120 },
+        "applicationDate": { "type": "string", "maxLength": 30 },
+        "cibilScore": { "type": "number" },
+        "monthlyIncome": { "type": "number" },
+        "stage": {
+          "type": "string",
+          "enum": ["Lead", "Intake", "Docs Pending", "Logged In", "Sanctioned", "Disbursed", "Declined"]
+        },
+        "checklist": { "type": "array", "description": "Checked checklist item IDs (max 20)." },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "applicantName",
+        "mobile",
+        "pan",
+        "constitution",
+        "loanType",
+        "lenderName",
+        "requestedAmount",
+        "sanctionedAmount",
+        "interestRate",
+        "tenureMonths",
+        "leadSource",
+        "applicationDate",
+        "cibilScore",
+        "monthlyIncome",
+        "stage",
+        "checklist",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Cashflow": {
+      "title": "Cashflow",
+      "description": "Per-advisor payout, fee, and operating cashflow entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "kind": { "type": "string", "enum": ["inflow", "outflow"] },
+        "amount": { "type": "number" },
+        "entryDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "kind",
+        "amount",
+        "entryDate",
+        "applicationId",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedGraphic": {
+      "title": "SavedGraphic",
+      "description": "Per-advisor sanitized layered SVG graphic created or edited in the studio.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "prompt": { "type": "string", "maxLength": 1000 },
+        "svgContent": { "type": "string", "minLength": 1, "maxLength": 400000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "prompt", "svgContent", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Authoritative subscription entitlement record keyed by user Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["trial", "monthly", "yearly"] },
+        "status": { "type": "string", "enum": ["trial", "active", "expired", "cancelled"] },
+        "amountInr": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastPaymentRef": { "type": "string", "maxLength": 120 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "plan", "status", "amountInr", "startedAt", "expiresAt", "lastPaymentRef", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "SubscriptionRequest": {
+      "title": "SubscriptionRequest",
+      "description": "Advisor-submitted payment reference awaiting prime owner approval to activate or renew a plan.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "userMobile": { "type": "string", "maxLength": 20 },
+        "plan": { "type": "string", "enum": ["monthly", "yearly"] },
+        "amountInr": { "type": "number" },
+        "billingCycleDays": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["UPI", "Bank Transfer", "Card / Other"] },
+        "paymentReference": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userEmail",
+        "userMobile",
+        "plan",
+        "amountInr",
+        "billingCycleDays",
+        "paymentMethod",
+        "paymentReference",
+        "status",
+        "adminNote",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BillingSettings": {
+      "title": "BillingSettings",
+      "description": "Owner-configured payment instructions shown to advisors during subscription checkout.",
+      "type": "object",
+      "properties": {
+        "businessName": { "type": "string", "maxLength": 120 },
+        "upiId": { "type": "string", "maxLength": 120 },
+        "bankDetails": { "type": "string", "maxLength": 600 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "supportPhone": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "upiId", "bankDetails", "supportEmail", "supportPhone", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Advisor and prime owner account records keyed by Auth UID."
+    },
+    "/lenders/{lenderId}": {
+      "schema": { "$ref": "#/entities/Lender" },
+      "description": "Shared lender policy master readable by active advisors and editable by prime owner."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/Application" },
+      "description": "Advisor-owned loan application records."
+    },
+    "/cashflows/{flowId}": {
+      "schema": { "$ref": "#/entities/Cashflow" },
+      "description": "Advisor-owned cashflow and commission ledger entries."
+    },
+    "/graphics/{graphicId}": {
+      "schema": { "$ref": "#/entities/SavedGraphic" },
+      "description": "Advisor-owned saved layered SVG graphics."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Per-user subscription entitlement document keyed by Auth UID."
+    },
+    "/subscriptionRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRequest" },
+      "description": "Advisor payment requests reviewed and approved by the prime owner."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BillingSettings" },
+      "description": "Singleton billing settings document (/settings/billing) managed by the prime owner."
+    }
+  }
+}

@@ -1,0 +1,494 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'studywell344@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBlocked() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == true;
+    }
+
+    function isActiveUser() {
+      return isVerified() && !isBlocked();
+    }
+
+    function hasValidSubscription() {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/subscriptions/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.status in ['trial', 'active'] &&
+        get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.expiresAt > request.time
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'name', 'email', 'mobile', 'role', 'blocked', 'appCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'email', 'mobile', 'role', 'blocked', 'approvalStatus', 'appCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.mobile is string && data.mobile.size() <= 20
+        && data.role in ['advisor', 'owner']
+        && data.blocked is bool
+        && (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved'])
+        && data.appCount is int && data.appCount >= 0 && data.appCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLender(data) {
+      return data.keys().hasAll([
+          'name', 'loanTypes', 'minCibil', 'minMonthlyIncome', 'minFoir', 'maxFoir',
+          'minLtv', 'maxLtv', 'minLoanAmount', 'maxLoanAmount', 'minRate', 'maxRate',
+          'minTenureMonths', 'maxTenureMonths', 'maxTenureYears', 'coverageAreas',
+          'employmentTypes', 'minVintageMonths', 'processingFeeNote', 'notes',
+          'productPolicies', 'propertyLtvs', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'loanTypes', 'minCibil', 'minMonthlyIncome', 'minFoir', 'maxFoir',
+          'minLtv', 'maxLtv', 'minLoanAmount', 'maxLoanAmount', 'minRate', 'maxRate',
+          'minTenureMonths', 'maxTenureMonths', 'maxTenureYears', 'coverageAreas',
+          'employmentTypes', 'minVintageMonths', 'processingFeeNote', 'notes',
+          'productPolicies', 'propertyLtvs', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.loanTypes is list && data.loanTypes.size() <= 25
+        && (data.loanTypes.size() == 0 || (data.loanTypes[0] is string && data.loanTypes[0].size() <= 80))
+        && data.minCibil is number && data.minCibil >= 0 && data.minCibil <= 900
+        && data.minMonthlyIncome is number && data.minMonthlyIncome >= 0
+        && data.minFoir is number && data.minFoir >= 0 && data.minFoir <= 200
+        && data.maxFoir is number && data.maxFoir >= 0 && data.maxFoir <= 200
+        && data.minLtv is number && data.minLtv >= 0 && data.minLtv <= 100
+        && data.maxLtv is number && data.maxLtv >= 0 && data.maxLtv <= 100
+        && data.minLoanAmount is number && data.minLoanAmount >= 0
+        && data.maxLoanAmount is number && data.maxLoanAmount >= 0
+        && (data.maxLoanAmount == 0 || data.maxLoanAmount >= data.minLoanAmount)
+        && data.minRate is number && data.minRate >= 0 && data.minRate <= 50
+        && data.maxRate is number && data.maxRate >= 0 && data.maxRate <= 50
+        && (data.maxRate == 0 || data.maxRate >= data.minRate)
+        && data.minTenureMonths is number && data.minTenureMonths >= 0 && data.minTenureMonths <= 600
+        && data.maxTenureMonths is number && data.maxTenureMonths >= 0 && data.maxTenureMonths <= 600
+        && data.maxTenureYears is number && data.maxTenureYears >= 0 && data.maxTenureYears <= 50
+        && data.coverageAreas is string && data.coverageAreas.size() <= 500
+        && data.employmentTypes is list && data.employmentTypes.size() <= 10
+        && (data.employmentTypes.size() == 0 || (data.employmentTypes[0] is string && data.employmentTypes[0].size() <= 40))
+        && data.minVintageMonths is number && data.minVintageMonths >= 0
+        && data.processingFeeNote is string && data.processingFeeNote.size() <= 200
+        && data.notes is string && data.notes.size() <= 2500
+        && data.productPolicies is map && data.productPolicies.size() <= 25
+        && data.propertyLtvs is map && data.propertyLtvs.size() <= 10
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+          'userId', 'applicantName', 'mobile', 'pan', 'constitution', 'loanType', 'lenderName',
+          'requestedAmount', 'sanctionedAmount', 'interestRate', 'tenureMonths',
+          'leadSource', 'applicationDate', 'cibilScore', 'monthlyIncome', 'stage',
+          'checklist', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'applicantName', 'mobile', 'pan', 'constitution', 'loanType', 'lenderName',
+          'requestedAmount', 'sanctionedAmount', 'interestRate', 'tenureMonths',
+          'leadSource', 'applicationDate', 'cibilScore', 'monthlyIncome', 'stage',
+          'checklist', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 120
+        && data.mobile is string && data.mobile.size() <= 20
+        && data.pan is string && data.pan.size() <= 20
+        && data.constitution is string && data.constitution.size() <= 80
+        && data.loanType is string && data.loanType.size() >= 1 && data.loanType.size() <= 80
+        && data.lenderName is string && data.lenderName.size() <= 120
+        && data.requestedAmount is number && data.requestedAmount >= 0
+        && data.sanctionedAmount is number && data.sanctionedAmount >= 0
+        && data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 50
+        && data.tenureMonths is number && data.tenureMonths >= 0 && data.tenureMonths <= 600
+        && data.leadSource is string && data.leadSource.size() <= 120
+        && data.applicationDate is string && data.applicationDate.size() <= 30
+        && data.cibilScore is number && data.cibilScore >= 0 && data.cibilScore <= 900
+        && data.monthlyIncome is number && data.monthlyIncome >= 0
+        && data.stage in ['Lead', 'Intake', 'Docs Pending', 'Logged In', 'Sanctioned', 'Disbursed', 'Declined']
+        && data.checklist is list && data.checklist.size() <= 20
+        && (data.checklist.size() == 0 || (data.checklist[0] is string && data.checklist[0].size() <= 80))
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashflow(data) {
+      return data.keys().hasAll([
+          'userId', 'title', 'category', 'kind', 'amount', 'entryDate',
+          'applicationId', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'category', 'kind', 'amount', 'entryDate',
+          'applicationId', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.kind in ['inflow', 'outflow']
+        && data.amount is number && data.amount >= 0
+        && data.entryDate is string && data.entryDate.size() >= 1 && data.entryDate.size() <= 30
+        && data.applicationId is string && data.applicationId.size() <= 128
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGraphic(data) {
+      return data.keys().hasAll(['userId', 'title', 'prompt', 'svgContent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'prompt', 'svgContent', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.prompt is string && data.prompt.size() <= 1000
+        && data.svgContent is string && data.svgContent.size() >= 1 && data.svgContent.size() <= 400000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll([
+          'userId', 'plan', 'status', 'amountInr', 'startedAt', 'expiresAt',
+          'lastPaymentRef', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'plan', 'status', 'amountInr', 'startedAt', 'expiresAt',
+          'lastPaymentRef', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.plan in ['trial', 'monthly', 'yearly']
+        && data.status in ['trial', 'active', 'expired', 'cancelled']
+        && data.amountInr is number && data.amountInr >= 0 && data.amountInr <= 1000000
+        && data.startedAt is timestamp
+        && data.expiresAt is timestamp
+        && data.lastPaymentRef is string && data.lastPaymentRef.size() <= 120
+        && data.updatedBy is string && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'userEmail', 'userMobile', 'plan', 'amountInr',
+          'billingCycleDays', 'paymentMethod', 'paymentReference', 'status',
+          'adminNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'userMobile', 'plan', 'amountInr',
+          'billingCycleDays', 'paymentMethod', 'paymentReference', 'status',
+          'adminNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && data.userMobile is string && data.userMobile.size() <= 20
+        && data.plan in ['monthly', 'yearly']
+        && data.amountInr is number && (
+          (data.plan == 'monthly' && data.amountInr == 999 && data.billingCycleDays == 30) ||
+          (data.plan == 'yearly' && data.amountInr == 9999 && data.billingCycleDays == 365)
+        )
+        && data.billingCycleDays is int
+        && data.paymentMethod in ['UPI', 'Bank Transfer', 'Card / Other']
+        && data.paymentReference is string && data.paymentReference.size() >= 1 && data.paymentReference.size() <= 120
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBillingSettings(data) {
+      return data.keys().hasAll(['businessName', 'upiId', 'bankDetails', 'supportEmail', 'supportPhone', 'updatedAt'])
+        && data.keys().hasOnly(['businessName', 'upiId', 'bankDetails', 'supportEmail', 'supportPhone', 'updatedAt'])
+        && data.businessName is string && data.businessName.size() <= 120
+        && data.upiId is string && data.upiId.size() <= 120
+        && data.bankDetails is string && data.bankDetails.size() <= 600
+        && data.supportEmail is string && data.supportEmail.size() <= 160
+        && data.supportPhone is string && data.supportPhone.size() <= 30
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Admins registry (read-only by admins)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // User Profiles (PII isolated to owner of profile or verified prime owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().userId == request.auth.uid
+        && (
+          (isAdmin() && incoming().role == 'owner' && incoming().blocked == false && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) ||
+          (incoming().role == 'advisor' && incoming().blocked == true && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'pending'))
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'approvalStatus', 'role', 'name', 'mobile', 'appCount', 'updatedAt'])) ||
+          (request.auth.uid == userId && !isBlocked() && incoming().role == 'advisor' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'appCount', 'role', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Subscriptions (self-read + one-time 7-day trial creation; upgrades/renewals strictly owner-controlled)
+    match /subscriptions/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidSubscription(incoming())
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && !isBlocked()
+            && incoming().plan == 'trial'
+            && incoming().status == 'trial'
+            && incoming().amountInr == 0
+            && incoming().lastPaymentRef == ''
+            && incoming().updatedBy == request.auth.uid
+            && incoming().startedAt == request.time
+            && incoming().expiresAt > request.time
+            && incoming().expiresAt <= request.time + duration.value(8, 'd')
+          )
+        );
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidSubscription(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'plan', 'status', 'amountInr', 'startedAt', 'expiresAt',
+          'lastPaymentRef', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Subscription Payment Requests (created by advisor as pending; approved/rejected by prime owner)
+    match /subscriptionRequests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId)
+        && isVerified()
+        && isValidSubscriptionRequest(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().reviewedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isActiveUser();
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidSubscriptionRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().userId == existing().userId
+        && incoming().userName == existing().userName
+        && incoming().userEmail == existing().userEmail
+        && incoming().userMobile == existing().userMobile
+        && incoming().plan == existing().plan
+        && incoming().amountInr == existing().amountInr
+        && incoming().billingCycleDays == existing().billingCycleDays
+        && incoming().paymentMethod == existing().paymentMethod
+        && incoming().paymentReference == existing().paymentReference
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'reviewedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Billing Settings (singleton doc readable by signed-in users, editable only by prime owner)
+    match /settings/{settingId} {
+      allow get: if settingId == 'billing' && isSignedIn();
+      allow list: if false;
+      allow create: if settingId == 'billing'
+        && isAdmin()
+        && isValidBillingSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if settingId == 'billing'
+        && isAdmin()
+        && isValidBillingSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'businessName', 'upiId', 'bankDetails', 'supportEmail', 'supportPhone', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Shared Lender Master (read by active signed-in users, written only by prime owner)
+    match /lenders/{lenderId} {
+      allow get: if isValidId(lenderId) && isActiveUser();
+      allow list: if isActiveUser();
+      allow create: if isValidId(lenderId)
+        && isAdmin()
+        && isValidLender(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lenderId)
+        && isAdmin()
+        && isValidLender(incoming())
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'loanTypes', 'minCibil', 'minMonthlyIncome', 'minFoir', 'maxFoir',
+          'minLtv', 'maxLtv', 'minLoanAmount', 'maxLoanAmount', 'minRate', 'maxRate',
+          'minTenureMonths', 'maxTenureMonths', 'maxTenureYears', 'coverageAreas',
+          'employmentTypes', 'minVintageMonths', 'processingFeeNote', 'notes',
+          'productPolicies', 'propertyLtvs', 'active', 'createdAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(lenderId) && isAdmin();
+    }
+
+    // Advisor Loan Applications (reads allowed for export; mutations require valid trial/paid subscription)
+    match /applications/{applicationId} {
+      allow get: if isValidId(applicationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(applicationId)
+        && isVerified()
+        && isValidApplication(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription();
+      allow update: if isValidId(applicationId)
+        && isVerified()
+        && isValidApplication(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription()
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && existing().stage != 'Disbursed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'applicantName', 'mobile', 'pan', 'constitution', 'loanType', 'lenderName',
+              'requestedAmount', 'sanctionedAmount', 'interestRate', 'tenureMonths',
+              'leadSource', 'applicationDate', 'cibilScore', 'monthlyIncome',
+              'stage', 'checklist', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(applicationId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Advisor Cashflows (reads allowed for export; mutations require valid trial/paid subscription)
+    match /cashflows/{flowId} {
+      allow get: if isValidId(flowId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(flowId)
+        && isVerified()
+        && isValidCashflow(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription();
+      allow update: if isValidId(flowId)
+        && isVerified()
+        && isValidCashflow(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription()
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'kind', 'amount', 'entryDate', 'applicationId', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(flowId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Advisor Layered SVG Graphics
+    match /graphics/{graphicId} {
+      allow get: if isValidId(graphicId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(graphicId)
+        && isActiveUser()
+        && isValidGraphic(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(graphicId)
+        && isActiveUser()
+        && isValidGraphic(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'prompt', 'svgContent', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(graphicId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Loan Desk",
+  "description": "Loan advisory workspace with eligibility calculators, shared lender matching, application pipeline, AI document analysis, and editable layered SVG graphics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
