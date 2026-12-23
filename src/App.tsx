@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
   Building2,
@@ -54,6 +54,13 @@ import {
   saveBillingSettings,
   submitSubscriptionRequest,
 } from "./lib/subscription-data";
+import {
+  claimDeviceSession,
+  fetchAllActiveSessionsForOwner,
+  forceReleaseDeviceSession,
+  releaseDeviceSession,
+  subscribeToOwnActiveSession,
+} from "./lib/device-session";
 import { AuthGate } from "./components/AuthGate";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LandingPage } from "./components/LandingPage";
@@ -83,6 +90,7 @@ import { LoanReportScreen } from "./components/screens/LoanReportScreen";
 import { SubscriptionScreen } from "./components/screens/SubscriptionScreen";
 import { TutorialStudioScreen } from "./components/screens/TutorialStudioScreen";
 import type {
+  ActiveSession,
   BillingSettings,
   CashflowEntry,
   Lender,
@@ -149,6 +157,17 @@ function LoanDeskWorkspace() {
   const [ownerSubRequests, setOwnerSubRequests] = useState<
     SubscriptionRequest[]
   >([]);
+  const [ownerActiveSessions, setOwnerActiveSessions] = useState<
+    Record<string, ActiveSession>
+  >({});
+
+  const [sessionState, setSessionState] = useState<
+    "idle" | "checking" | "granted" | "conflict"
+  >("idle");
+  const [conflictSession, setConflictSession] = useState<ActiveSession | null>(
+    null
+  );
+  const isSigningOutRef = useRef(false);
 
   const [pendingAppDraft, setPendingAppDraft] =
     useState<ApplicationDraft | null>(null);
@@ -164,6 +183,10 @@ function LoanDeskWorkspace() {
         setMySubRequests([]);
         setOwnerSubscriptions({});
         setOwnerSubRequests([]);
+        setOwnerActiveSessions({});
+        setSessionState("idle");
+        setConflictSession(null);
+        isSigningOutRef.current = false;
         setAuthReady(true);
         return;
       }
@@ -255,14 +278,16 @@ function LoanDeskWorkspace() {
       setBillingSettings(loadedBilling);
 
       if (primeOwner) {
-        const [users, subsMap, allReqs] = await Promise.all([
+        const [users, subsMap, allReqs, sessionsMap] = await Promise.all([
           fetchAllUsersForOwner(),
           fetchAllSubscriptionsForOwner(),
           fetchAllSubscriptionRequestsForOwner(),
+          fetchAllActiveSessionsForOwner(),
         ]);
         setOwnerUsers(users);
         setOwnerSubscriptions(subsMap);
         setOwnerSubRequests(allReqs);
+        setOwnerActiveSessions(sessionsMap);
         setSubscription(null);
         setMySubRequests([]);
         setSubLoaded(true);
@@ -276,12 +301,41 @@ function LoanDeskWorkspace() {
         setOwnerUsers([]);
         setOwnerSubscriptions({});
         setOwnerSubRequests([]);
+        setOwnerActiveSessions({});
         setSubLoaded(true);
       }
     } catch (err) {
       setSubLoaded(true);
       setDataError(
         err instanceof Error ? err.message : "Error loading workspace records."
+      );
+    }
+  }, []);
+
+  const verifyAndClaimDevice = useCallback(async (prof: UserProfile) => {
+    if (prof.blocked || !prof.mobile) {
+      setSessionState("idle");
+      setConflictSession(null);
+      return;
+    }
+    setSessionState("checking");
+    setDataError("");
+    try {
+      const result = await claimDeviceSession(prof.userId);
+      if (result.allowed) {
+        setConflictSession(null);
+        setSessionState("granted");
+      } else {
+        setConflictSession(result.activeSession);
+        setSessionState("conflict");
+      }
+    } catch (err) {
+      setConflictSession(null);
+      setSessionState("idle");
+      setDataError(
+        err instanceof Error
+          ? err.message
+          : "Could not verify active device session."
       );
     }
   }, []);
@@ -319,9 +373,57 @@ function LoanDeskWorkspace() {
 
   useEffect(() => {
     if (profile && !profile.blocked && profile.mobile) {
-      loadWorkspaceData(profile);
+      void verifyAndClaimDevice(profile);
+    } else {
+      setSessionState("idle");
+      setConflictSession(null);
     }
-  }, [profile, loadWorkspaceData]);
+  }, [profile, verifyAndClaimDevice]);
+
+  useEffect(() => {
+    if (
+      sessionState === "granted" &&
+      profile &&
+      !profile.blocked &&
+      profile.mobile
+    ) {
+      void loadWorkspaceData(profile);
+    }
+  }, [sessionState, profile, loadWorkspaceData]);
+
+  // Listen in real time so Owner "Reset Device" immediately logs out the old device
+  useEffect(() => {
+    if (sessionState !== "granted" || !profile?.userId) return;
+    const unsub = subscribeToOwnActiveSession(
+      profile.userId,
+      (reason, otherSession) => {
+        if (isSigningOutRef.current) return;
+        if (reason === "other_device" && otherSession) {
+          setConflictSession(otherSession);
+          setSessionState("conflict");
+          return;
+        }
+        isSigningOutRef.current = true;
+        setSessionState("idle");
+        setConflictSession(null);
+        setShowSignIn(true);
+        void signOut(auth);
+      }
+    );
+    return unsub;
+  }, [sessionState, profile?.userId]);
+
+  const handleSignOut = async () => {
+    isSigningOutRef.current = true;
+    const uid = profile?.userId;
+    if (uid && sessionState === "granted") {
+      await releaseDeviceSession(uid);
+    }
+    setShowSignIn(false);
+    setSessionState("idle");
+    setConflictSession(null);
+    await signOut(auth);
+  };
 
   if (!firebaseUser && !showSignIn) {
     return (
@@ -337,10 +439,20 @@ function LoanDeskWorkspace() {
 
   const gate = (
     <AuthGate
-      loading={!authReady || profileLoading}
+      loading={
+        !authReady ||
+        profileLoading ||
+        (Boolean(profile && !profile.blocked && profile.mobile) &&
+          (sessionState === "idle" || sessionState === "checking"))
+      }
       firebaseUserEmail={firebaseUser?.email ?? null}
       emailVerified={Boolean(firebaseUser?.emailVerified)}
       profile={profile}
+      sessionConflict={sessionState === "conflict" ? conflictSession : null}
+      checkingSession={sessionState === "checking"}
+      onRetrySessionCheck={
+        profile ? () => void verifyAndClaimDevice(profile) : undefined
+      }
       onProfileUpdated={(updated) => setProfile(updated)}
       onBackToHome={() => {
         setShowSignIn(false);
@@ -356,7 +468,8 @@ function LoanDeskWorkspace() {
     !firebaseUser.emailVerified ||
     !profile ||
     profile.blocked ||
-    !profile.mobile
+    !profile.mobile ||
+    sessionState !== "granted"
   ) {
     return gate;
   }
@@ -560,10 +673,7 @@ function LoanDeskWorkspace() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setShowSignIn(false);
-              signOut(auth);
-            }}
+            onClick={() => void handleSignOut()}
             className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-900 hover:bg-blue-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Sign out
@@ -644,6 +754,7 @@ function LoanDeskWorkspace() {
                   users={ownerUsers}
                   currentUserId={profile.userId}
                   subscriptionsByUser={ownerSubscriptions}
+                  activeSessionsByUser={ownerActiveSessions}
                   subscriptionRequests={ownerSubRequests}
                   billingSettings={billingSettings}
                   onApproveUser={async (userId) => {
@@ -652,6 +763,10 @@ function LoanDeskWorkspace() {
                   }}
                   onToggleBlock={async (userId, blocked) => {
                     await setUserBlockedStatus(userId, blocked);
+                    await loadWorkspaceData(profile);
+                  }}
+                  onResetUserSession={async (userId) => {
+                    await forceReleaseDeviceSession(userId);
                     await loadWorkspaceData(profile);
                   }}
                   onApproveRequest={async (request, adminNote) => {

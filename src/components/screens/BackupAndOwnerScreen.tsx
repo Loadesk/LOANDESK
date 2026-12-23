@@ -18,6 +18,7 @@ import {
   TRIAL_DAYS,
 } from "../../lib/subscription-data";
 import type {
+  ActiveSession,
   BillingSettings,
   CashflowEntry,
   Lender,
@@ -199,10 +200,12 @@ interface OwnerDashboardScreenProps {
   users: UserProfile[];
   currentUserId: string;
   subscriptionsByUser: Record<string, SubscriptionRecord>;
+  activeSessionsByUser: Record<string, ActiveSession>;
   subscriptionRequests: SubscriptionRequest[];
   billingSettings: BillingSettings;
   onApproveUser: (userId: string) => Promise<void>;
   onToggleBlock: (userId: string, blocked: boolean) => Promise<void>;
+  onResetUserSession: (userId: string) => Promise<void>;
   onApproveRequest: (
     request: SubscriptionRequest,
     adminNote: string
@@ -227,10 +230,12 @@ export function OwnerDashboardScreen({
   users,
   currentUserId,
   subscriptionsByUser,
+  activeSessionsByUser,
   subscriptionRequests,
   billingSettings,
   onApproveUser,
   onToggleBlock,
+  onResetUserSession,
   onApproveRequest,
   onRejectRequest,
   onManageUserSubscription,
@@ -675,6 +680,7 @@ export function OwnerDashboardScreen({
                   filteredUsers.map((u) => {
                     const sub = subscriptionsByUser[u.userId] ?? null;
                     const subAccess = evaluateSubscriptionAccess(sub, false);
+                    const activeSession = activeSessionsByUser[u.userId] ?? null;
                     return (
                       <tr key={u.userId}>
                         <td className="text-slate-900 font-medium">
@@ -725,6 +731,11 @@ export function OwnerDashboardScreen({
                                 ? "Blocked"
                                 : "Active"}
                           </span>
+                          {activeSession && (
+                            <div className="text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">
+                              Device: {activeSession.deviceLabel}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -757,6 +768,24 @@ export function OwnerDashboardScreen({
                             >
                               Manage Plan
                             </button>
+                            {activeSession && (
+                              <button
+                                type="button"
+                                disabled={busyId === `session_${u.userId}`}
+                                onClick={() =>
+                                  runAction(
+                                    `session_${u.userId}`,
+                                    () => onResetUserSession(u.userId),
+                                    `Signed out ${u.email} from ${activeSession.deviceLabel}. They can now log in on another device.`
+                                  )
+                                }
+                                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                              >
+                                {busyId === `session_${u.userId}`
+                                  ? "Resetting..."
+                                  : "Reset Device"}
+                              </button>
+                            )}
                             {!(u.blocked && u.approvalStatus === "pending") && (
                               <button
                                 type="button"

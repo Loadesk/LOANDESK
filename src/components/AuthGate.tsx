@@ -11,8 +11,18 @@ import {
 import { auth, googleProvider } from "../lib/firebase";
 import { updateUserProfileDetails } from "../lib/firestore-data";
 import firebaseConfig from "../../firebase-applet-config.json";
-import type { UserProfile } from "../types/loandesk";
-import { ArrowLeft, Clock, ExternalLink, LogOut, MailCheck, RefreshCw, ShieldAlert } from "lucide-react";
+import type { ActiveSession, UserProfile } from "../types/loandesk";
+import { toMillis } from "../lib/subscription-data";
+import {
+  ArrowLeft,
+  Clock,
+  ExternalLink,
+  LogOut,
+  MailCheck,
+  MonitorSmartphone,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 
 const FIREBASE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 
@@ -21,6 +31,9 @@ interface AuthGateProps {
   firebaseUserEmail: string | null;
   emailVerified: boolean;
   profile: UserProfile | null;
+  sessionConflict?: ActiveSession | null;
+  checkingSession?: boolean;
+  onRetrySessionCheck?: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
   onBackToHome?: () => void;
 }
@@ -30,6 +43,9 @@ export function AuthGate({
   firebaseUserEmail,
   emailVerified,
   profile,
+  sessionConflict = null,
+  checkingSession = false,
+  onRetrySessionCheck,
   onProfileUpdated,
   onBackToHome,
 }: AuthGateProps) {
@@ -540,6 +556,76 @@ export function AuthGate({
             </button>
           </div>
         </form>
+      </div>
+    );
+  }
+
+  if (sessionConflict) {
+    const signedInMs = toMillis(sessionConflict.signedInAt);
+    const signedInText = signedInMs
+      ? new Date(signedInMs).toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+
+    return (
+      <div className="min-h-screen bg-brand-gradient flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white rounded-2xl p-8 shadow-xl">
+          <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+            <MonitorSmartphone className="w-5 h-5" />
+          </div>
+          <h1 className="mt-4 text-xl font-bold text-slate-900">
+            Already signed in on another device
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+            Your account (<strong>{profile.email}</strong>) is currently active
+            on another device. Only one device can stay signed in at a time.
+            Please sign out from the previous device first, then try again here.
+          </p>
+
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 space-y-1">
+            <div>
+              <span className="text-amber-800/80">Active device:</span>{" "}
+              <strong className="font-semibold">
+                {sessionConflict.deviceLabel || "Another device"}
+              </strong>
+            </div>
+            {signedInText && (
+              <div>
+                <span className="text-amber-800/80">Signed in:</span>{" "}
+                <span className="font-mono">{signedInText}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign out</span>
+            </button>
+            {onRetrySessionCheck && (
+              <button
+                type="button"
+                disabled={checkingSession}
+                onClick={onRetrySessionCheck}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#20519a] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1a4380] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${checkingSession ? "animate-spin" : ""}`}
+                />
+                <span>{checkingSession ? "Checking..." : "Check again"}</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }

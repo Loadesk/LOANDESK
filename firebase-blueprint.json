@@ -240,6 +240,20 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["businessName", "upiId", "bankDetails", "supportEmail", "supportPhone", "updatedAt"]
+    },
+    "ActiveSession": {
+      "title": "ActiveSession",
+      "description": "Single active device lock keyed by user Auth UID so only one device can be signed in at a time.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionToken": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "signedInAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "sessionToken", "deviceLabel", "signedInAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -274,6 +288,10 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/BillingSettings" },
       "description": "Singleton billing settings document (/settings/billing) managed by the prime owner."
+    },
+    "/activeSessions/{userId}": {
+      "schema": { "$ref": "#/entities/ActiveSession" },
+      "description": "Single active device session lock keyed by Auth UID."
     }
   }
 }

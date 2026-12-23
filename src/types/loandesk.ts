@@ -82,6 +82,15 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface ActiveSession {
+  userId: string;
+  deviceId: string;
+  sessionToken: string;
+  deviceLabel: string;
+  signedInAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type LoanType = (typeof LOAN_PRODUCTS)[number] | string;
 
 export type EmploymentType = (typeof CUSTOMER_PROFILES)[number] | string;

@@ -244,12 +244,48 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidActiveSession(data) {
+      return data.keys().hasAll(['userId', 'deviceId', 'sessionToken', 'deviceLabel', 'signedInAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'deviceId', 'sessionToken', 'deviceLabel', 'signedInAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 128 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sessionToken is string && data.sessionToken.size() >= 8 && data.sessionToken.size() <= 128 && data.sessionToken.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 80
+        && data.signedInAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Admins registry (read-only by admins)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId;
       allow list, create, update, delete: if false;
+    }
+
+    // Single Active Device Session Lock (one active device per account; admin can reset stuck locks)
+    match /activeSessions/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isActiveUser()
+        && request.auth.uid == userId
+        && isValidActiveSession(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().signedInAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isActiveUser()
+        && request.auth.uid == userId
+        && isValidActiveSession(incoming())
+        && incoming().userId == existing().userId
+        && incoming().deviceId == existing().deviceId
+        && incoming().signedInAt == existing().signedInAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sessionToken', 'deviceLabel', 'updatedAt']);
+      allow delete: if isValidId(userId) && isSignedIn() && (
+        isAdmin() || (request.auth.uid == userId && existing().userId == request.auth.uid)
+      );
     }
 
     // User Profiles (PII isolated to owner of profile or verified prime owner)
