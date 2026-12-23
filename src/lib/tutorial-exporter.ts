@@ -1,5 +1,10 @@
 import { BackgroundMusicEngine, type MusicTrackId } from "./tutorial-music";
 import {
+  renderFullScreenTutorialFrame,
+  VIDEO_HEIGHT,
+  VIDEO_WIDTH,
+} from "./tutorial-canvas-screens";
+import {
   TUTORIAL_SCENES,
   type TutorialLanguage,
   type TutorialScene,
@@ -13,330 +18,130 @@ export interface ExportProgress {
   pct: number;
 }
 
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = "";
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line);
-      line = w;
-    } else {
-      line = test;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
+interface TimelineEntry {
+  scene: TutorialScene;
+  index: number;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
+const SCENE_GAP_SEC = 0.35;
+const INTRO_PAD_SEC = 0.25;
+const OUTRO_PAD_SEC = 0.65;
+const EXPORT_FPS = 25;
 
-function renderSceneFrame(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
+async function decodeWithRetry(
+  fetchSceneBlob: (scene: TutorialScene) => Promise<Blob | null>,
+  audioCtx: AudioContext,
   scene: TutorialScene,
-  sceneIdx: number,
-  totalScenes: number,
-  lang: TutorialLanguage,
-  sceneElapsedSec: number,
-  sceneTotalSec: number
-) {
-  const fontStack =
-    '"Plus Jakarta Sans", "Noto Sans Gujarati", "Public Sans", system-ui, sans-serif';
-  const monoStack = '"JetBrains Mono", "Noto Sans Gujarati", monospace';
-
-  // Background gradient
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#0b1b34");
-  bg.addColorStop(0.55, "#183661");
-  bg.addColorStop(1, "#1f4d91");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Subtle floating animated glowing orbs
-  const t = sceneElapsedSec;
-  const orb1X = 200 + Math.sin(t * 0.6 + sceneIdx) * 40;
-  const orb1Y = 170 + Math.cos(t * 0.45 + sceneIdx) * 28;
-  const g1 = ctx.createRadialGradient(orb1X, orb1Y, 10, orb1X, orb1Y, 260);
-  g1.addColorStop(0, "rgba(56, 189, 248, 0.22)");
-  g1.addColorStop(1, "rgba(56, 189, 248, 0)");
-  ctx.fillStyle = g1;
-  ctx.fillRect(0, 0, w, h);
-
-  const orb2X = 1040 + Math.cos(t * 0.5 + sceneIdx) * 45;
-  const orb2Y = 470 + Math.sin(t * 0.55 + sceneIdx) * 32;
-  const g2 = ctx.createRadialGradient(orb2X, orb2Y, 10, orb2X, orb2Y, 290);
-  g2.addColorStop(0, "rgba(16, 185, 129, 0.18)");
-  g2.addColorStop(1, "rgba(16, 185, 129, 0)");
-  ctx.fillStyle = g2;
-  ctx.fillRect(0, 0, w, h);
-
-  // Top Header Bar
-  ctx.fillStyle = "rgba(9, 22, 43, 0.92)";
-  ctx.fillRect(0, 0, w, 58);
-  ctx.fillStyle = "rgba(255,255,255,0.1)";
-  ctx.fillRect(0, 57, w, 1);
-
-  const isGu = lang === "gu";
-  const displaySection = isGu ? scene.sectionLabelGu : scene.sectionLabel;
-  const displayBrand = isGu ? "લોન ડેસ્ક" : "Loan Desk";
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 21px ${fontStack}`;
-  ctx.fillText(displayBrand, 44, 36);
-
-  ctx.fillStyle = "#93c5fd";
-  ctx.font = `500 15px ${fontStack}`;
-  ctx.fillText(
-    isGu
-      ? `·  ${displaySection}  ·  સીન ${sceneIdx + 1} / ${totalScenes}`
-      : `·  ${displaySection}  ·  Scene ${sceneIdx + 1} / ${totalScenes}`,
-    isGu ? 168 : 158,
-    35,
-    w - 365
-  );
-
-  // Language pill on right
-  drawRoundedRect(ctx, w - 186, 15, 142, 28, 6);
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
-  ctx.fill();
-  ctx.fillStyle = "#dbeafe";
-  ctx.font = `600 13px ${fontStack}`;
-  ctx.textAlign = "center";
-  ctx.fillText(
-    isGu ? "ગુજરાતી ડેમો" : "English Demo",
-    w - 115,
-    34
-  );
-  ctx.textAlign = "left";
-
-  // Smooth entrance progress (first 0.55s)
-  const enter = Math.min(1, sceneElapsedSec / 0.55);
-  const ease = 1 - Math.pow(1 - enter, 3);
-  const slideY = (1 - ease) * 20;
-
-  // Left Copy Column
-  ctx.save();
-  ctx.globalAlpha = ease;
-  ctx.translate(0, slideY);
-
-  const badge = lang === "gu" ? scene.badgeGu : scene.badgeEn;
-  ctx.font = `700 12px ${fontStack}`;
-  const badgeW = Math.min(540, ctx.measureText(badge).width + 26);
-  drawRoundedRect(ctx, 56, 108, badgeW, 30, 6);
-  ctx.fillStyle = "rgba(255,255,255,0.15)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.22)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = "#dbeafe";
-  ctx.fillText(badge, 69, 128);
-
-  const title = lang === "gu" ? scene.titleGu : scene.titleEn;
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 34px ${fontStack}`;
-  const titleLines = wrapText(ctx, title, 560).slice(0, 3);
-  let y = 186;
-  for (const tl of titleLines) {
-    ctx.fillText(tl, 56, y);
-    y += 45;
-  }
-
-  const subtitle = lang === "gu" ? scene.subtitleGu : scene.subtitleEn;
-  ctx.fillStyle = "rgba(219, 234, 254, 0.92)";
-  ctx.font = `400 18px ${fontStack}`;
-  const subLines = wrapText(ctx, subtitle, 550).slice(0, 3);
-  y += 10;
-  for (const sl of subLines) {
-    ctx.fillText(sl, 56, y);
-    y += 28;
-  }
-
-  const bullets = lang === "gu" ? scene.bulletsGu : scene.bulletsEn;
-  y += 18;
-  for (let i = 0; i < bullets.length; i++) {
-    const bEnter = Math.max(0, Math.min(1, (sceneElapsedSec - 0.14 - i * 0.1) / 0.4));
-    ctx.globalAlpha = ease * bEnter;
-    ctx.fillStyle = "#34d399";
-    ctx.beginPath();
-    ctx.arc(68, y - 5, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#064e3b";
-    ctx.font = `700 12px ${fontStack}`;
-    ctx.fillText("✓", 64, y - 1);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `500 16px ${fontStack}`;
-    const bLines = wrapText(ctx, bullets[i], 515).slice(0, 2);
-    for (const bl of bLines) {
-      ctx.fillText(bl, 88, y);
-      y += 24;
-    }
-    y += 8;
-  }
-  ctx.restore();
-
-  // Right Mockup App Window
-  const cardEnter = Math.max(0, Math.min(1, (sceneElapsedSec - 0.08) / 0.6));
-  const cardEase = 1 - Math.pow(1 - cardEnter, 3);
-  const cardX = 665 + (1 - cardEase) * 32;
-  const cardY = 122;
-  const cardW = 555;
-  const cardH = 420;
-
-  ctx.save();
-  ctx.globalAlpha = cardEase;
-  ctx.shadowColor = "rgba(0,0,0,0.35)";
-  ctx.shadowBlur = 32;
-  ctx.shadowOffsetY = 14;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
-  ctx.fillStyle = "#ffffff";
-  ctx.fill();
-  ctx.restore();
-
-  ctx.save();
-  ctx.globalAlpha = cardEase;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
-  ctx.clip();
-
-  // Card header bar
-  ctx.fillStyle = "#183661";
-  ctx.fillRect(cardX, cardY, cardW, 50);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 16px ${fontStack}`;
-  ctx.fillText(`${displayBrand}  ·  ${displaySection}`, cardX + 22, cardY + 31, cardW - 155);
-
-  drawRoundedRect(ctx, cardX + cardW - 128, cardY + 13, 106, 24, 5);
-  ctx.fillStyle =
-    scene.visualKey === "pricing"
-      ? "#10b981"
-      : "rgba(255,255,255,0.16)";
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `700 11px ${fontStack}`;
-  ctx.textAlign = "center";
-  ctx.fillText(
-    scene.visualKey === "pricing"
-      ? isGu
-        ? "₹1,989 બચાવો"
-        : "SAVE ₹1,989"
-      : isGu
-        ? "લાઇવ મોડ્યુલ"
-        : "LIVE MODULE",
-    cardX + cardW - 75,
-    cardY + 29
-  );
-  ctx.textAlign = "left";
-
-  // 2x2 Metrics Grid
-  const metrics = (isGu ? scene.cardMetricsGu : scene.cardMetrics).slice(0, 4);
-  const gap = 14;
-  const mW = (cardW - 44 - gap) / 2;
-  const mH = 74;
-  metrics.forEach((m, idx) => {
-    const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const mx = cardX + 22 + col * (mW + gap);
-    const my = cardY + 72 + row * (mH + gap);
-
-    drawRoundedRect(ctx, mx, my, mW, mH, 10);
-    ctx.fillStyle = row === 0 && col === 0 ? "#eff6ff" : "#f8fafc";
-    ctx.fill();
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = "#64748b";
-    ctx.font = `600 12px ${fontStack}`;
-    ctx.fillText(m.label, mx + 14, my + 24, mW - 28);
-
-    ctx.fillStyle =
-      scene.visualKey === "pricing" && idx === 3 ? "#047857" : "#0f172a";
-    ctx.font = `700 22px ${monoStack}`;
-    ctx.fillText(m.value, mx + 14, my + 54, mW - 28);
-  });
-
-  // Rows list
-  let ry = cardY + 266;
-  const rows = (isGu ? scene.cardRowsGu : scene.cardRows).slice(0, 3);
-  rows.forEach((rowText) => {
-    drawRoundedRect(ctx, cardX + 22, ry, cardW - 44, 38, 8);
-    ctx.fillStyle = "#f8fafc";
-    ctx.fill();
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = "#10b981";
-    ctx.beginPath();
-    ctx.arc(cardX + 38, ry + 19, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#1e293b";
-    ctx.font = `600 13px ${fontStack}`;
-    ctx.fillText(rowText, cardX + 52, ry + 24, cardW - 76);
-    ry += 48;
-  });
-
-  ctx.restore();
-
-  // Bottom Subtitle Bar
-  ctx.fillStyle = "rgba(9, 22, 43, 0.96)";
-  ctx.fillRect(0, h - 108, w, 108);
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
-  ctx.fillRect(0, h - 108, w, 1);
-
-  const vo = lang === "gu" ? scene.voiceoverGu : scene.voiceoverEn;
-  ctx.fillStyle = "#fef3c7";
-  ctx.font = `500 17px ${fontStack}`;
-  ctx.textAlign = "center";
-  const subBarLines = wrapText(ctx, `“${vo}”`, w - 120).slice(0, 3);
-  let sy = subBarLines.length === 3 ? h - 76 : subBarLines.length === 2 ? h - 64 : h - 50;
-  for (const l of subBarLines) {
-    ctx.fillText(l, w / 2, sy);
-    sy += 24;
-  }
-  ctx.textAlign = "left";
-
-  // Segmented Progress Bar along bottom edge
-  const segGap = 4;
-  const segAreaW = w - 80;
-  const segW = (segAreaW - segGap * (totalScenes - 1)) / totalScenes;
-  const scenePct = Math.max(0, Math.min(1, sceneElapsedSec / Math.max(0.1, sceneTotalSec)));
-  for (let i = 0; i < totalScenes; i++) {
-    const sx = 40 + i * (segW + segGap);
-    ctx.fillStyle = "rgba(255,255,255,0.18)";
-    drawRoundedRect(ctx, sx, h - 16, segW, 6, 3);
-    ctx.fill();
-    const fill = i < sceneIdx ? 1 : i === sceneIdx ? scenePct : 0;
-    if (fill > 0) {
-      ctx.fillStyle = "#34d399";
-      drawRoundedRect(ctx, sx, h - 16, segW * fill, 6, 3);
-      ctx.fill();
+  signal: AbortSignal
+): Promise<{ buffer: AudioBuffer | null; quotaHit: boolean }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) return { buffer: null, quotaHit: false };
+    try {
+      const blob = await fetchSceneBlob(scene);
+      if (!blob || blob.size === 0) return { buffer: null, quotaHit: false };
+      const arr = await blob.arrayBuffer();
+      // Clone slice because decodeAudioData can detach the original buffer in some browsers
+      const buffer = await audioCtx.decodeAudioData(arr.slice(0));
+      return { buffer, quotaHit: false };
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      const msg = err instanceof Error ? err.message : "";
+      if (status === 429 || msg.includes("quota exceeded")) {
+        return { buffer: null, quotaHit: true };
+      }
+      if (attempt === 0 && !signal.aborted) {
+        await new Promise((r) => window.setTimeout(r, 450));
+      }
     }
   }
+  return { buffer: null, quotaHit: false };
+}
+
+function buildMasterAudioBuffer(
+  audioCtx: AudioContext,
+  sceneBuffers: Array<AudioBuffer | null>,
+  voiceOn: boolean
+): {
+  masterBuffer: AudioBuffer | null;
+  timeline: TimelineEntry[];
+  totalDurationSec: number;
+} {
+  const sampleRate = audioCtx.sampleRate;
+  const timeline: TimelineEntry[] = [];
+  let cursorSec = INTRO_PAD_SEC;
+
+  // Compute exact deterministic scene start/end offsets first
+  for (let i = 0; i < TUTORIAL_SCENES.length; i++) {
+    const scene = TUTORIAL_SCENES[i];
+    const buf = sceneBuffers[i];
+    const contentSec =
+      voiceOn && buf
+        ? Math.max(3.5, buf.duration + SCENE_GAP_SEC)
+        : Math.max(6, Math.min(9.5, scene.durationSec * 0.6));
+    const startSec = i === 0 ? 0 : cursorSec;
+    const endSec = cursorSec + contentSec;
+    timeline.push({
+      scene,
+      index: i,
+      startSec,
+      endSec,
+      durationSec: endSec - startSec,
+    });
+    cursorSec = endSec;
+  }
+
+  const totalDurationSec = cursorSec + OUTRO_PAD_SEC;
+  if (!voiceOn) {
+    return { masterBuffer: null, timeline, totalDurationSec };
+  }
+
+  const hasAnyAudio = sceneBuffers.some((b) => b !== null);
+  if (!hasAnyAudio) {
+    return { masterBuffer: null, timeline, totalDurationSec };
+  }
+
+  // Create one single contiguous stereo buffer so voiceover NEVER drifts across scenes
+  const totalSamples = Math.ceil(totalDurationSec * sampleRate);
+  const masterBuffer = audioCtx.createBuffer(2, totalSamples, sampleRate);
+  const outL = masterBuffer.getChannelData(0);
+  const outR = masterBuffer.getChannelData(1);
+
+  for (let i = 0; i < timeline.length; i++) {
+    const buf = sceneBuffers[i];
+    if (!buf) continue;
+    const audioStartSec = i === 0 ? INTRO_PAD_SEC : timeline[i].startSec;
+    const startOffset = Math.floor(audioStartSec * sampleRate);
+    const ch0 = buf.getChannelData(0);
+    const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+
+    // Resample linearly only if decoded sampleRate differs from AudioContext sampleRate
+    if (buf.sampleRate === sampleRate) {
+      const count = Math.min(buf.length, totalSamples - startOffset);
+      for (let s = 0; s < count; s++) {
+        outL[startOffset + s] += ch0[s];
+        outR[startOffset + s] += ch1[s];
+      }
+    } else {
+      const ratio = buf.sampleRate / sampleRate;
+      const outLen = Math.min(
+        Math.floor(buf.length / ratio),
+        totalSamples - startOffset
+      );
+      for (let s = 0; s < outLen; s++) {
+        const srcPos = s * ratio;
+        const idx0 = Math.floor(srcPos);
+        const idx1 = Math.min(buf.length - 1, idx0 + 1);
+        const frac = srcPos - idx0;
+        outL[startOffset + s] += ch0[idx0] * (1 - frac) + ch0[idx1] * frac;
+        outR[startOffset + s] += ch1[idx0] * (1 - frac) + ch1[idx1] * frac;
+      }
+    }
+  }
+
+  return { masterBuffer, timeline, totalDurationSec };
 }
 
 export async function exportTutorialVideo(params: {
@@ -348,7 +153,7 @@ export async function exportTutorialVideo(params: {
   fetchSceneBlob: (scene: TutorialScene) => Promise<Blob | null>;
   onProgress: (p: ExportProgress) => void;
   signal: AbortSignal;
-}): Promise<void> {
+}): Promise<{ voiceClipsLoaded: number; totalScenes: number }> {
   const {
     lang,
     voiceOn,
@@ -365,17 +170,25 @@ export async function exportTutorialVideo(params: {
     );
   }
 
-  // Wait for Google Fonts (including Noto Sans Gujarati) before drawing on canvas
-  if (document.fonts?.ready) {
-    await document.fonts.ready;
+  // Ensure crisp English webfonts are loaded before rendering canvas frames
+  if (document.fonts) {
+    try {
+      await Promise.allSettled([
+        document.fonts.load('400 12px "Plus Jakarta Sans"'),
+        document.fonts.load('600 12px "Plus Jakarta Sans"'),
+        document.fonts.load('700 18px "Plus Jakarta Sans"'),
+        document.fonts.load('700 16px "JetBrains Mono"'),
+        document.fonts.ready,
+      ]);
+    } catch {
+      // fallback to system sans cleanly
+    }
   }
 
-  const width = 1280;
-  const height = 720;
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  canvas.width = VIDEO_WIDTH;
+  canvas.height = VIDEO_HEIGHT;
+  const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Could not initialize canvas renderer.");
 
   const AudioCtx =
@@ -383,11 +196,16 @@ export async function exportTutorialVideo(params: {
     (window as unknown as { webkitAudioContext: typeof AudioContext })
       .webkitAudioContext;
   const audioCtx = new AudioCtx();
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume().catch(() => {});
+  }
   const dest = audioCtx.createMediaStreamDestination();
   const musicEngine = new BackgroundMusicEngine(audioCtx, dest);
 
-  // Step 1: Prepare audio buffers for all scenes
+  // Step 1: Fetch & decode all scene voiceover buffers with retry
   const sceneBuffers: Array<AudioBuffer | null> = [];
+  let voiceClipsLoaded = 0;
+
   for (let i = 0; i < TUTORIAL_SCENES.length; i++) {
     if (signal.aborted) {
       musicEngine.dispose(false);
@@ -401,8 +219,8 @@ export async function exportTutorialVideo(params: {
       totalScenes: TUTORIAL_SCENES.length,
       message: voiceOn
         ? `Preparing ${lang === "gu" ? "Gujarati" : "English"} voice (${i + 1}/${TUTORIAL_SCENES.length}): ${sc.sectionLabel}`
-        : `Preparing scene (${i + 1}/${TUTORIAL_SCENES.length}): ${sc.sectionLabel}`,
-      pct: Math.round(((i + 1) / TUTORIAL_SCENES.length) * 35),
+        : `Preparing full-screen scene (${i + 1}/${TUTORIAL_SCENES.length}): ${sc.sectionLabel}`,
+      pct: Math.round(((i + 1) / TUTORIAL_SCENES.length) * 32),
     });
 
     if (!voiceOn) {
@@ -410,30 +228,59 @@ export async function exportTutorialVideo(params: {
       continue;
     }
 
-    try {
-      const blob = await fetchSceneBlob(sc);
-      if (blob) {
-        const arr = await blob.arrayBuffer();
-        const decoded = await audioCtx.decodeAudioData(arr);
-        sceneBuffers.push(decoded);
-      } else {
-        sceneBuffers.push(null);
-      }
-    } catch {
-      sceneBuffers.push(null);
-    }
+    const { buffer } = await decodeWithRetry(
+      fetchSceneBlob,
+      audioCtx,
+      sc,
+      signal
+    );
+    if (buffer) voiceClipsLoaded++;
+    sceneBuffers.push(buffer);
   }
 
-  // Step 2: Configure MediaRecorder combining canvas video + mixed audio
-  const videoStream = canvas.captureStream(24);
+  // Step 2: Concatenate all voice clips into ONE contiguous master timeline buffer
+  const { masterBuffer, timeline, totalDurationSec } = buildMasterAudioBuffer(
+    audioCtx,
+    sceneBuffers,
+    voiceOn
+  );
+
+  // Paint scene 0 BEFORE starting captureStream/MediaRecorder so frame 0 is never black
+  renderFullScreenTutorialFrame(
+    ctx,
+    timeline[0].scene,
+    0,
+    timeline.length,
+    lang,
+    0,
+    timeline[0].durationSec
+  );
+
+  // Prefer manual requestFrame() pacing when available for rock-solid A/V sync
+  const rawTrack = canvas.captureStream(0).getVideoTracks()[0];
+  const supportsManualFrame =
+    rawTrack &&
+    typeof (rawTrack as CanvasCaptureMediaStreamTrack).requestFrame === "function";
+
+  const videoStream = supportsManualFrame
+    ? rawTrack.enabled
+      ? new MediaStream([rawTrack])
+      : canvas.captureStream(EXPORT_FPS)
+    : canvas.captureStream(EXPORT_FPS);
+
+  const videoTrack = videoStream.getVideoTracks()[0] as
+    | CanvasCaptureMediaStreamTrack
+    | undefined;
+
   const combinedStream = new MediaStream([
     ...videoStream.getVideoTracks(),
     ...dest.stream.getAudioTracks(),
   ]);
 
+  // VP8 encodes smoothly in real time with far fewer dropped frames than VP9 on JS canvas
   const mimeCandidates = [
-    "video/webm;codecs=vp9,opus",
     "video/webm;codecs=vp8,opus",
+    "video/webm;codecs=vp9,opus",
     "video/webm",
   ];
   const chosenMime =
@@ -442,8 +289,12 @@ export async function exportTutorialVideo(params: {
   const recorder = new MediaRecorder(
     combinedStream,
     chosenMime
-      ? { mimeType: chosenMime, videoBitsPerSecond: 2_800_000 }
-      : { videoBitsPerSecond: 2_800_000 }
+      ? {
+          mimeType: chosenMime,
+          videoBitsPerSecond: 3_500_000,
+          audioBitsPerSecond: 128_000,
+        }
+      : { videoBitsPerSecond: 3_500_000, audioBitsPerSecond: 128_000 }
   );
 
   const chunks: Blob[] = [];
@@ -462,80 +313,144 @@ export async function exportTutorialVideo(params: {
     await audioCtx.resume().catch(() => {});
   }
 
-  recorder.start(250);
+  // Start recorder and immediately emit initial keyframe
+  recorder.start(200);
+  if (supportsManualFrame && videoTrack?.requestFrame) {
+    videoTrack.requestFrame();
+  }
+
+  // Wait one brief tick so MediaRecorder pipeline is armed before audio starts
+  await new Promise((r) => window.setTimeout(r, 80));
+
+  // SINGLE MASTER CLOCK: AudioContext.currentTime drives BOTH audio and video frames!
+  const masterStartAudioTime = audioCtx.currentTime + 0.05;
+
+  let voiceSource: AudioBufferSourceNode | null = null;
+  if (masterBuffer) {
+    voiceSource = audioCtx.createBufferSource();
+    voiceSource.buffer = masterBuffer;
+    const voiceGain = audioCtx.createGain();
+    voiceGain.gain.value = 1.0;
+    voiceSource.connect(voiceGain);
+    voiceGain.connect(dest);
+    voiceSource.start(masterStartAudioTime);
+  }
+
   musicEngine.start(musicTrack, musicVolume);
-  if (voiceOn && musicTrack !== "off") {
+  if (voiceOn && masterBuffer && musicTrack !== "off") {
     musicEngine.duck(true);
   }
 
-  // Step 3: Render each scene in real-time synced to exact audio duration
+  let activeIdx = 0;
+  let fadeTriggered = false;
+
+  const findEntryAt = (elapsedSec: number): TimelineEntry => {
+    for (let i = 0; i < timeline.length; i++) {
+      if (elapsedSec < timeline[i].endSec) return timeline[i];
+    }
+    return timeline[timeline.length - 1];
+  };
+
+  onProgress({
+    phase: "recording",
+    sceneIndex: 0,
+    totalScenes: timeline.length,
+    message: `Recording scene 1/${timeline.length}: ${timeline[0].scene.sectionLabel}`,
+    pct: 33,
+  });
+
+  // Step 3: Interval-paced master render loop locked strictly to audioCtx.currentTime
   try {
-    for (let i = 0; i < TUTORIAL_SCENES.length; i++) {
-      if (signal.aborted) break;
-
-      const scene = TUTORIAL_SCENES[i];
-      const buffer = sceneBuffers[i];
-      const durationSec = buffer
-        ? Math.max(4, buffer.duration + 0.45)
-        : Math.max(6, Math.min(10, scene.durationSec * 0.65));
-
-      onProgress({
-        phase: "recording",
-        sceneIndex: i,
-        totalScenes: TUTORIAL_SCENES.length,
-        message: `Recording scene ${i + 1}/${TUTORIAL_SCENES.length}: ${scene.sectionLabel}`,
-        pct: 35 + Math.round((i / TUTORIAL_SCENES.length) * 60),
-      });
-
-      let source: AudioBufferSourceNode | null = null;
-      if (buffer) {
-        source = audioCtx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(dest);
-        source.start(audioCtx.currentTime + 0.08);
-      }
-
-      const startPerf = performance.now();
-      await new Promise<void>((resolve) => {
-        const frame = () => {
-          if (signal.aborted) {
-            resolve();
-            return;
-          }
-          const elapsed = (performance.now() - startPerf) / 1000;
-          renderSceneFrame(
-            ctx,
-            width,
-            height,
-            scene,
-            i,
-            TUTORIAL_SCENES.length,
-            lang,
-            Math.min(elapsed, durationSec),
-            durationSec
-          );
-          if (elapsed >= durationSec) {
-            resolve();
-            return;
-          }
-          requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-      });
-
-      if (source) {
-        try {
-          source.stop();
-        } catch {
-          // already finished
+    await new Promise<void>((resolve) => {
+      const frameMs = Math.round(1000 / EXPORT_FPS);
+      const timer = window.setInterval(() => {
+        if (signal.aborted) {
+          window.clearInterval(timer);
+          resolve();
+          return;
         }
+
+        const elapsedSec = Math.max(
+          0,
+          audioCtx.currentTime - masterStartAudioTime
+        );
+        const entry = findEntryAt(elapsedSec);
+        const sceneElapsedSec = Math.max(0, elapsedSec - entry.startSec);
+
+        renderFullScreenTutorialFrame(
+          ctx,
+          entry.scene,
+          entry.index,
+          timeline.length,
+          lang,
+          Math.min(sceneElapsedSec, entry.durationSec),
+          entry.durationSec
+        );
+
+        if (supportsManualFrame && videoTrack?.requestFrame) {
+          try {
+            videoTrack.requestFrame();
+          } catch {
+            // ignore transient frame error
+          }
+        }
+
+        if (entry.index !== activeIdx) {
+          activeIdx = entry.index;
+          onProgress({
+            phase: "recording",
+            sceneIndex: activeIdx,
+            totalScenes: timeline.length,
+            message: `Recording scene ${activeIdx + 1}/${timeline.length}: ${entry.scene.sectionLabel}`,
+            pct: Math.min(
+              96,
+              33 + Math.round((elapsedSec / Math.max(1, totalDurationSec)) * 63)
+            ),
+          });
+        } else {
+          // Smooth continuous progress update
+          const pct = Math.min(
+            96,
+            33 + Math.round((elapsedSec / Math.max(1, totalDurationSec)) * 63)
+          );
+          if (Math.floor(elapsedSec * 2) !== Math.floor((elapsedSec - frameMs / 1000) * 2)) {
+            onProgress({
+              phase: "recording",
+              sceneIndex: activeIdx,
+              totalScenes: timeline.length,
+              message: `Recording scene ${activeIdx + 1}/${timeline.length}: ${entry.scene.sectionLabel}`,
+              pct,
+            });
+          }
+        }
+
+        if (!fadeTriggered && elapsedSec >= totalDurationSec - 0.55) {
+          fadeTriggered = true;
+          musicEngine.fadeOut();
+        }
+
+        if (elapsedSec >= totalDurationSec) {
+          window.clearInterval(timer);
+          resolve();
+        }
+      }, frameMs);
+    });
+  } finally {
+    if (voiceSource) {
+      try {
+        voiceSource.stop();
+      } catch {
+        // already finished naturally
       }
     }
-
     musicEngine.fadeOut();
-    await new Promise((r) => setTimeout(r, 380));
-  } finally {
-    if (recorder.state !== "inactive") {
+    await new Promise((r) => window.setTimeout(r, 220));
+    if (recorder.state === "recording") {
+      try {
+        recorder.requestData();
+      } catch {
+        // ignore
+      }
       recorder.stop();
     }
     musicEngine.dispose(false);
@@ -548,29 +463,35 @@ export async function exportTutorialVideo(params: {
 
   onProgress({
     phase: "finalizing",
-    sceneIndex: TUTORIAL_SCENES.length - 1,
-    totalScenes: TUTORIAL_SCENES.length,
-    message: "Finalizing video download...",
+    sceneIndex: timeline.length - 1,
+    totalScenes: timeline.length,
+    message: "Finalizing HD video download...",
     pct: 98,
   });
 
   const finalBlob = await stopPromise;
   await audioCtx.close().catch(() => {});
 
+  if (finalBlob.size === 0) {
+    throw new Error("Recorded video was empty. Please try again in Chrome or Edge.");
+  }
+
   const url = URL.createObjectURL(finalBlob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `LoanDesk-Tutorial-${lang === "gu" ? "Gujarati" : "English"}.webm`;
+  link.download = `LoanDesk-Tutorial-${lang === "gu" ? "Gujarati" : "English"}-HD.webm`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 6000);
 
   onProgress({
     phase: "finalizing",
-    sceneIndex: TUTORIAL_SCENES.length - 1,
-    totalScenes: TUTORIAL_SCENES.length,
-    message: "Video downloaded!",
+    sceneIndex: timeline.length - 1,
+    totalScenes: timeline.length,
+    message: "Video downloaded successfully!",
     pct: 100,
   });
+
+  return { voiceClipsLoaded, totalScenes: timeline.length };
 }

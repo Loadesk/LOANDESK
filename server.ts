@@ -1,6 +1,9 @@
 import "dotenv/config";
+import crypto from "crypto";
 import express from "express";
+import fs from "fs";
 import multer from "multer";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
@@ -15,6 +18,7 @@ const audioAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   apiVersion: "v1beta",
   httpOptions: {
+    timeout: 60_000,
     headers: {
       "User-Agent": "aistudio-build",
     },
@@ -22,7 +26,89 @@ const audioAi = new GoogleGenAI({
 });
 
 const ttsCache = new Map<string, { wavBuffer: Buffer; mimeType: string }>();
+const ttsInFlight = new Map<
+  string,
+  Promise<{ wavBuffer: Buffer; mimeType: string; modelUsed: string }>
+>();
+const ttsModelCooldownUntil = new Map<string, number>();
+const TTS_DISK_CACHE_DIR = path.join(os.tmpdir(), "loandesk-tts-cache");
 const ALLOWED_TTS_VOICES = new Set(["Kore", "Puck", "Charon", "Fenrir", "Zephyr"]);
+const TTS_MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"] as const;
+
+try {
+  fs.mkdirSync(TTS_DISK_CACHE_DIR, { recursive: true });
+} catch {
+  // Memory cache will still work if temp dir is unavailable
+}
+
+function getTtsDiskKey(cacheKey: string): string {
+  return crypto.createHash("sha256").update(cacheKey).digest("hex");
+}
+
+function readTtsDiskCache(
+  cacheKey: string
+): { wavBuffer: Buffer; mimeType: string } | null {
+  try {
+    const base = path.join(TTS_DISK_CACHE_DIR, getTtsDiskKey(cacheKey));
+    const wavPath = `${base}.wav`;
+    const metaPath = `${base}.json`;
+    if (fs.existsSync(wavPath) && fs.existsSync(metaPath)) {
+      const wavBuffer = fs.readFileSync(wavPath);
+      if (wavBuffer.length > 44) {
+        const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as {
+          mimeType?: string;
+        };
+        return { wavBuffer, mimeType: meta.mimeType || "audio/wav" };
+      }
+    }
+  } catch {
+    // ignore corrupt cache read
+  }
+  return null;
+}
+
+function writeTtsDiskCache(
+  cacheKey: string,
+  wavBuffer: Buffer,
+  mimeType: string
+): void {
+  try {
+    const base = path.join(TTS_DISK_CACHE_DIR, getTtsDiskKey(cacheKey));
+    fs.writeFileSync(`${base}.wav`, wavBuffer);
+    fs.writeFileSync(`${base}.json`, JSON.stringify({ mimeType }));
+  } catch {
+    // ignore disk cache write failure
+  }
+}
+
+function parseRetryDelayMs(message: string): number {
+  const m = message.match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i);
+  if (!m) return 60_000;
+  const hours = Number(m[1] || 0);
+  const mins = Number(m[2] || 0);
+  const secs = Number(m[3] || 0);
+  const totalMs = (hours * 3600 + mins * 60 + secs) * 1000;
+  return totalMs > 0 ? Math.min(totalMs, 60 * 60 * 1000) : 60_000;
+}
+
+function getTtsStylePrompt(lang: "en" | "gu", voice: string): string {
+  const isMale = voice === "Puck" || voice === "Charon" || voice === "Fenrir";
+  const tone =
+    voice === "Charon"
+      ? "deep, authoritative, reassuring baritone male"
+      : voice === "Fenrir"
+        ? "confident, resonant, mature male"
+        : voice === "Puck"
+          ? "warm, friendly, energetic male"
+          : voice === "Zephyr"
+            ? "bright, clear, polite female"
+            : "warm, clear, polished female";
+
+  if (lang === "gu") {
+    return `Speak ONLY in natural, fluent standard Gujarati using a ${tone} voice (${isMale ? "male Gujarati narrator" : "female Gujarati narrator"}). Sound like a professional Gujarati business presenter guiding loan advisors and DSAs, with crisp pronunciation, natural pauses, and steady pacing.`;
+  }
+  return `Speak in clear, confident Indian English using a ${tone} voice (${isMale ? "male presenter" : "female presenter"}) explaining business software to loan advisors.`;
+}
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -130,7 +216,21 @@ async function startServer() {
     res.json({ ok: true, hasKey: Boolean(process.env.GEMINI_API_KEY) });
   });
 
-  // --- Studio Gujarati & English Voiceover TTS (gemini-3.8-flash-lite-tts on v1beta) ---
+function formatCooldownWait(seconds: number): string {
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.ceil((seconds % 3600) / 60);
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  if (seconds >= 60) {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return s > 0 ? `${m}m ${s}s` : `${m}m`;
+  }
+  return `${seconds}s`;
+}
+
+// --- Studio Gujarati & English Voiceover TTS (v1beta with automatic model failover & disk cache) ---
   app.post("/api/tts", async (req, res) => {
     try {
       if (!process.env.GEMINI_API_KEY) {
@@ -142,7 +242,7 @@ async function startServer() {
       }
 
       const rawText = typeof req.body?.text === "string" ? req.body.text.trim() : "";
-      const lang = req.body?.lang === "gu" ? "gu" : "en";
+      const lang: "en" | "gu" = req.body?.lang === "gu" ? "gu" : "en";
       const requestedVoice =
         typeof req.body?.voice === "string" ? req.body.voice : "Kore";
       const voice = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : "Kore";
@@ -157,66 +257,175 @@ async function startServer() {
       }
 
       const cacheKey = `${lang}:${voice}:${rawText}`;
-      const cached = ttsCache.get(cacheKey);
-      if (cached) {
-        res.setHeader("Content-Type", cached.mimeType);
+      const memCached = ttsCache.get(cacheKey);
+      if (memCached) {
+        res.setHeader("Content-Type", memCached.mimeType);
+        res.setHeader("X-TTS-Cache", "memory");
         res.setHeader("Cache-Control", "private, max-age=3600");
-        res.send(cached.wavBuffer);
+        res.send(memCached.wavBuffer);
         return;
       }
 
-      const interaction = (await audioAi.interactions.create({
-        model: "gemini-3.8-flash-lite-tts",
-        input: [
-          {
-            type: "text",
-            text: rawText,
-            annotations: [
-              {
-                type: "speech_metadata",
-                style:
-                  lang === "gu"
-                    ? "Warm, clear, fluent native Gujarati business presenter speaking natural standard Gujarati with crisp pronunciation and calm, steady pacing for loan advisors and DSAs"
-                    : "Warm, clear, confident Indian English business presenter explaining software to loan advisors",
-              },
-            ],
-          },
-        ],
-        response_format: { type: "audio" },
-        generation_config: {
-          speech_config: [
-            {
-              language: lang === "gu" ? "gu-IN" : "en-IN",
-              voice,
-            },
-          ],
-        },
-        store: false,
-      } as Parameters<typeof audioAi.interactions.create>[0])) as {
-        output_audio?: { data?: string; mime_type?: string };
-      };
+      const diskCached = readTtsDiskCache(cacheKey);
+      if (diskCached) {
+        ttsCache.set(cacheKey, diskCached);
+        res.setHeader("Content-Type", diskCached.mimeType);
+        res.setHeader("X-TTS-Cache", "disk");
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.send(diskCached.wavBuffer);
+        return;
+      }
 
-      const audio = interaction.output_audio;
-      if (!audio?.data) {
-        res.status(502).json({
-          error: "No audio was returned by the speech service. Please try again.",
+      const now = Date.now();
+      const availableModels = TTS_MODELS.filter(
+        (m) => (ttsModelCooldownUntil.get(m) ?? 0) <= now
+      );
+      if (availableModels.length === 0) {
+        const soonestMs = Math.min(
+          ...TTS_MODELS.map((m) => (ttsModelCooldownUntil.get(m) ?? now) - now)
+        );
+        const retryAfterSec = Math.max(1, Math.ceil(soonestMs / 1000));
+        res.setHeader("Retry-After", String(retryAfterSec));
+        res.status(429).json({
+          error: `Free Tier voice quota reached (limit: 10 requests/day per speech model). Retry in ${formatCooldownWait(retryAfterSec)}, or attach a billing-enabled API key in Settings > Secrets for uninterrupted voice generation.`,
+          retryAfterSec,
+          quotaExhausted: true,
         });
         return;
       }
 
-      const mimeType = audio.mime_type || "audio/wav";
-      const wavBuffer = Buffer.from(audio.data, "base64");
+      let pending = ttsInFlight.get(cacheKey);
+      if (!pending) {
+        pending = (async () => {
+          const stylePrompt = getTtsStylePrompt(lang, voice);
+          let lastErr: unknown = null;
+          let allRateLimited = true;
 
-      if (ttsCache.size >= 40) {
-        const oldestKey = ttsCache.keys().next().value;
-        if (oldestKey) ttsCache.delete(oldestKey);
+          for (const model of availableModels) {
+            try {
+              const interaction = (await (
+                audioAi.interactions.create as (
+                  body: unknown,
+                  options?: unknown
+                ) => Promise<{
+                  output_audio?: { data?: string; mime_type?: string };
+                }>
+              )(
+                {
+                  model,
+                  input: [
+                    {
+                      type: "text",
+                      text: rawText,
+                      annotations: [
+                        {
+                          type: "speech_metadata",
+                          style: stylePrompt,
+                        },
+                      ],
+                    },
+                  ],
+                  response_format: { type: "audio" },
+                  generation_config: {
+                    speech_config: [
+                      {
+                        language: lang === "gu" ? "gu-IN" : "en-IN",
+                        voice,
+                      },
+                    ],
+                  },
+                  store: false,
+                },
+                { retries: { strategy: "none" } }
+              )) as {
+                output_audio?: { data?: string; mime_type?: string };
+              };
+
+              const audio = interaction.output_audio;
+              if (!audio?.data) {
+                allRateLimited = false;
+                throw new Error(
+                  `No audio returned by ${model}. Please try again.`
+                );
+              }
+
+              const mimeType = audio.mime_type || "audio/wav";
+              const wavBuffer = Buffer.from(audio.data, "base64");
+              if (wavBuffer.length < 44) {
+                allRateLimited = false;
+                throw new Error(`Received incomplete audio from ${model}.`);
+              }
+
+              if (ttsCache.size >= 80) {
+                const oldestKey = ttsCache.keys().next().value;
+                if (oldestKey) ttsCache.delete(oldestKey);
+              }
+              ttsCache.set(cacheKey, { wavBuffer, mimeType });
+              writeTtsDiskCache(cacheKey, wavBuffer, mimeType);
+              return { wavBuffer, mimeType, modelUsed: model };
+            } catch (err) {
+              lastErr = err;
+              const rawMsg = err instanceof Error ? err.message : String(err);
+              const status = (err as { status?: number })?.status;
+              if (
+                status === 429 ||
+                rawMsg.includes("429") ||
+                rawMsg.includes("RESOURCE_EXHAUSTED")
+              ) {
+                const delayMs = parseRetryDelayMs(rawMsg);
+                ttsModelCooldownUntil.set(model, Date.now() + delayMs);
+                // Immediately fail over to the next TTS model without waiting
+                continue;
+              }
+              allRateLimited = false;
+              continue;
+            }
+          }
+
+          if (allRateLimited) {
+            const checkNow = Date.now();
+            const soonestMs = Math.min(
+              ...TTS_MODELS.map((m) => (ttsModelCooldownUntil.get(m) ?? checkNow) - checkNow)
+            );
+            const retryAfterSec = Math.max(1, Math.ceil(soonestMs / 1000));
+            const err = new Error(
+              `Free Tier voice quota reached (limit: 10 requests/day per speech model). Retry in ${formatCooldownWait(retryAfterSec)}, or attach a billing-enabled API key in Settings > Secrets for uninterrupted voice generation.`
+            ) as Error & { status?: number; retryAfterSec?: number };
+            err.status = 429;
+            err.retryAfterSec = retryAfterSec;
+            throw err;
+          }
+
+          throw lastErr || new Error("Speech generation failed. Please try again.");
+        })();
+
+        ttsInFlight.set(cacheKey, pending);
       }
-      ttsCache.set(cacheKey, { wavBuffer, mimeType });
 
-      res.setHeader("Content-Type", mimeType);
+      let result: { wavBuffer: Buffer; mimeType: string; modelUsed: string };
+      try {
+        result = await pending;
+      } finally {
+        if (ttsInFlight.get(cacheKey) === pending) {
+          ttsInFlight.delete(cacheKey);
+        }
+      }
+      res.setHeader("Content-Type", result.mimeType);
+      res.setHeader("X-TTS-Model", result.modelUsed);
+      res.setHeader("X-TTS-Cache", "miss");
       res.setHeader("Cache-Control", "private, max-age=3600");
-      res.send(wavBuffer);
+      res.send(result.wavBuffer);
     } catch (err) {
+      const anyErr = err as { status?: number; retryAfterSec?: number; message?: string };
+      if (anyErr?.status === 429 && typeof anyErr?.retryAfterSec === "number") {
+        res.setHeader("Retry-After", String(anyErr.retryAfterSec));
+        res.status(429).json({
+          error: anyErr.message,
+          retryAfterSec: anyErr.retryAfterSec,
+          quotaExhausted: true,
+        });
+        return;
+      }
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
     }
