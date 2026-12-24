@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   Clock,
@@ -7,6 +7,7 @@ import {
   Download,
   Lock,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   X,
 } from "lucide-react";
@@ -51,6 +52,7 @@ export function SubscriptionScreen({
   onOpenBackup,
 }: SubscriptionScreenProps) {
   const [selectedPlan, setSelectedPlan] = useState<PaidSubscriptionPlan>("yearly");
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] =
     useState<SubscriptionPaymentMethod>("UPI");
   const [paymentRef, setPaymentRef] = useState("");
@@ -64,15 +66,52 @@ export function SubscriptionScreen({
   const hasPaymentInstructions = Boolean(
     billingSettings.upiId.trim() || billingSettings.bankDetails.trim()
   );
+  const upiIdTrim = billingSettings.upiId.trim();
+  const upiPayHref = upiIdTrim
+    ? `upi://pay?pa=${encodeURIComponent(upiIdTrim)}&pn=${encodeURIComponent(
+        billingSettings.businessName.trim() || "Loan Desk"
+      )}&am=${encodeURIComponent(String(planDef.priceInr))}&cu=INR&tn=${encodeURIComponent(
+        `Loan Desk ${planDef.name}`
+      )}`
+    : "";
+
+  useEffect(() => {
+    if (!paymentModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPaymentModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [paymentModalOpen]);
+
+  const handleSelectPlanAndOpenPayment = (planId: PaidSubscriptionPlan) => {
+    setSelectedPlan(planId);
+    setError("");
+    setNotice("");
+    setPaymentModalOpen(true);
+  };
 
   const handleCopyUpi = async () => {
-    if (!billingSettings.upiId.trim()) return;
+    if (!upiIdTrim) return;
     try {
-      await navigator.clipboard.writeText(billingSettings.upiId.trim());
+      await navigator.clipboard.writeText(upiIdTrim);
       setCopiedUpi(true);
       setTimeout(() => setCopiedUpi(false), 1800);
     } catch {
-      // Clipboard API unavailable inside restricted iframe
+      try {
+        const el = document.createElement("textarea");
+        el.value = upiIdTrim;
+        el.style.position = "fixed";
+        el.style.opacity = "0";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        setCopiedUpi(true);
+        setTimeout(() => setCopiedUpi(false), 1800);
+      } catch {
+        // Ignore if copy is blocked
+      }
     }
   };
 
@@ -223,7 +262,7 @@ export function SubscriptionScreen({
             <button
               key={planId}
               type="button"
-              onClick={() => setSelectedPlan(planId)}
+              onClick={() => handleSelectPlanAndOpenPayment(planId)}
               className={`text-left rounded-xl border-2 p-6 transition-all cursor-pointer relative ${
                 isSelected
                   ? "border-[#20519a] bg-white shadow-sm ring-2 ring-[#20519a]/10"
@@ -278,7 +317,7 @@ export function SubscriptionScreen({
                 }`}
               >
                 {isSelected
-                  ? `Selected: ${def.name} (₹${def.priceInr.toLocaleString("en-IN")})`
+                  ? `Pay for ${def.name} (₹${def.priceInr.toLocaleString("en-IN")})`
                   : `Choose ${def.name}`}
               </div>
             </button>
@@ -531,6 +570,259 @@ export function SubscriptionScreen({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+      {/* Payment Details Modal opened directly on clicking Monthly / Yearly plan */}
+      {paymentModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px]"
+          onClick={() => setPaymentModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Payment details"
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-[#20519a]" />
+                  <span>{planDef.name} — Payment Details</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ₹{planDef.priceInr.toLocaleString("en-IN")} for{" "}
+                  {planDef.billingCycleDays} days access
+                  {selectedPlan === "yearly" ? " (Save ₹1,989)" : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                aria-label="Close payment details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Plan Switch */}
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              {(["monthly", "yearly"] as const).map((pid) => {
+                const p = SUBSCRIPTION_PLANS[pid];
+                const active = selectedPlan === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlan(pid);
+                      setError("");
+                    }}
+                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? "bg-white text-[#183661] shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {p.name} · ₹{p.priceInr.toLocaleString("en-IN")}
+                  </button>
+                );
+              })}
+            </div>
+
+            {access.isOwnerBypass && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-[#183661] leading-relaxed">
+                <strong>Owner Preview:</strong> Your workspace owner account
+                already has full access. Advisors see these exact payment
+                details and submit their UTR below. You can update UPI or bank
+                details in <strong>Owner dashboard → Billing Settings</strong>.
+              </div>
+            )}
+
+            {/* Amount + Instructions */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
+                    Amount Payable
+                  </div>
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-[#183661]">
+                    ₹{planDef.priceInr.toLocaleString("en-IN")}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    {planDef.name} · {planDef.billingCycleDays} days access
+                  </div>
+                </div>
+
+                {upiPayHref && (
+                  <a
+                    href={upiPayHref}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#20519a] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1a4380] transition-colors whitespace-nowrap"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    Pay via UPI App
+                  </a>
+                )}
+              </div>
+
+              {hasPaymentInstructions ? (
+                <div className="space-y-3 text-xs border-t border-slate-200 pt-3">
+                  {billingSettings.businessName && (
+                    <div>
+                      <div className="text-slate-500">Payee / Business Name</div>
+                      <div className="font-semibold text-slate-900 mt-0.5 text-sm">
+                        {billingSettings.businessName}
+                      </div>
+                    </div>
+                  )}
+
+                  {billingSettings.upiId && (
+                    <div>
+                      <div className="text-slate-500">UPI ID</div>
+                      <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                        <span className="font-mono font-semibold text-slate-900 break-all">
+                          {billingSettings.upiId}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyUpi}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                        >
+                          <Copy className="w-3 h-3" />
+                          {copiedUpi ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {billingSettings.bankDetails && (
+                    <div>
+                      <div className="text-slate-500">Bank Transfer Details</div>
+                      <pre className="mt-1 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-800 rounded-lg border border-slate-200 bg-white p-3">
+                        {billingSettings.bankDetails}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed border-t border-slate-200 pt-3">
+                  Complete your payment directly with the Loan Desk
+                  administrator and submit your transaction reference or payment
+                  note below to activate your plan.
+                </p>
+              )}
+
+              {(billingSettings.supportPhone || billingSettings.supportEmail) && (
+                <div className="pt-2.5 border-t border-slate-200 text-xs text-slate-600 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="font-semibold text-slate-700">
+                    Billing Support:
+                  </span>
+                  {billingSettings.supportPhone && (
+                    <span className="font-mono">
+                      {billingSettings.supportPhone}
+                    </span>
+                  )}
+                  {billingSettings.supportEmail && (
+                    <span>{billingSettings.supportEmail}</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Submit Reference Form inside modal */}
+            {!access.isOwnerBypass ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {notice && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 leading-relaxed">
+                    {notice}
+                  </div>
+                )}
+
+                {error && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700 leading-relaxed flex items-start justify-between gap-2">
+                    <span>{error}</span>
+                    <button
+                      type="button"
+                      onClick={() => setError("")}
+                      className="text-red-500 hover:text-red-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Payment Method
+                    </label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) =>
+                        setPaymentMethod(
+                          e.target.value as SubscriptionPaymentMethod
+                        )
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    >
+                      <option value="UPI">UPI</option>
+                      <option value="Bank Transfer">
+                        Bank Transfer (NEFT/IMPS/RTGS)
+                      </option>
+                      <option value="Card / Other">Card / Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      UPI UTR / Transaction Reference ID
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={paymentRef}
+                      onChange={(e) => setPaymentRef(e.target.value)}
+                      placeholder="e.g. 435612349876 or NEFT ref"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentModalOpen(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="rounded-lg bg-[#20519a] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1a4380] disabled:opacity-60 cursor-pointer"
+                  >
+                    {submitting
+                      ? "Submitting..."
+                      : `Submit ₹${planDef.priceInr.toLocaleString("en-IN")} Request`}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPaymentModalOpen(false)}
+                  className="rounded-lg bg-[#20519a] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1a4380] cursor-pointer"
+                >
+                  Close Preview
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
