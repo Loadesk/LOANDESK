@@ -776,7 +776,7 @@ export function OwnerDashboardScreen({
                                   runAction(
                                     `session_${u.userId}`,
                                     () => onResetUserSession(u.userId),
-                                    `Signed out ${u.email} from ${activeSession.deviceLabel}. They can now log in on another device.`
+                                    `Signed out ${u.email} from ${activeSession.deviceLabel}.`
                                   )
                                 }
                                 className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"

@@ -162,11 +162,11 @@ function LoanDeskWorkspace() {
   >({});
 
   const [sessionState, setSessionState] = useState<
-    "idle" | "checking" | "granted" | "conflict"
+    "idle" | "checking" | "granted" | "error"
   >("idle");
-  const [conflictSession, setConflictSession] = useState<ActiveSession | null>(
-    null
-  );
+  const [sessionError, setSessionError] = useState("");
+  const [signedOutNotice, setSignedOutNotice] = useState("");
+  const [replacedDeviceNotice, setReplacedDeviceNotice] = useState("");
   const isSigningOutRef = useRef(false);
 
   const [pendingAppDraft, setPendingAppDraft] =
@@ -185,7 +185,7 @@ function LoanDeskWorkspace() {
         setOwnerSubRequests([]);
         setOwnerActiveSessions({});
         setSessionState("idle");
-        setConflictSession(null);
+        setSessionError("");
         isSigningOutRef.current = false;
         setAuthReady(true);
         return;
@@ -315,28 +315,29 @@ function LoanDeskWorkspace() {
   const verifyAndClaimDevice = useCallback(async (prof: UserProfile) => {
     if (prof.blocked || !prof.mobile) {
       setSessionState("idle");
-      setConflictSession(null);
+      setSessionError("");
+      setReplacedDeviceNotice("");
       return;
     }
     setSessionState("checking");
+    setSessionError("");
     setDataError("");
     try {
       const result = await claimDeviceSession(prof.userId);
-      if (result.allowed) {
-        setConflictSession(null);
-        setSessionState("granted");
-      } else {
-        setConflictSession(result.activeSession);
-        setSessionState("conflict");
-      }
+      setSignedOutNotice("");
+      setReplacedDeviceNotice(
+        result.replacedDeviceLabel
+          ? `Your previous session on ${result.replacedDeviceLabel} has been signed out.`
+          : ""
+      );
+      setSessionState("granted");
     } catch (err) {
-      setConflictSession(null);
-      setSessionState("idle");
-      setDataError(
+      setSessionError(
         err instanceof Error
           ? err.message
-          : "Could not verify active device session."
+          : "Could not verify active device session. Please try again."
       );
+      setSessionState("error");
     }
   }, []);
 
@@ -376,7 +377,8 @@ function LoanDeskWorkspace() {
       void verifyAndClaimDevice(profile);
     } else {
       setSessionState("idle");
-      setConflictSession(null);
+      setSessionError("");
+      setReplacedDeviceNotice("");
     }
   }, [profile, verifyAndClaimDevice]);
 
@@ -391,21 +393,22 @@ function LoanDeskWorkspace() {
     }
   }, [sessionState, profile, loadWorkspaceData]);
 
-  // Listen in real time so Owner "Reset Device" immediately logs out the old device
+  // Listen in real time so signing in on another device (or Owner "Reset Device") immediately logs out this device
   useEffect(() => {
     if (sessionState !== "granted" || !profile?.userId) return;
     const unsub = subscribeToOwnActiveSession(
       profile.userId,
       (reason, otherSession) => {
         if (isSigningOutRef.current) return;
-        if (reason === "other_device" && otherSession) {
-          setConflictSession(otherSession);
-          setSessionState("conflict");
-          return;
-        }
         isSigningOutRef.current = true;
         setSessionState("idle");
-        setConflictSession(null);
+        setSessionError("");
+        setReplacedDeviceNotice("");
+        setSignedOutNotice(
+          reason === "other_device"
+            ? `You were signed out because your account was signed in on another device${otherSession?.deviceLabel ? ` (${otherSession.deviceLabel})` : ""}.`
+            : "Your session was ended by the workspace owner. Please sign in again."
+        );
         setShowSignIn(true);
         void signOut(auth);
       }
@@ -421,7 +424,9 @@ function LoanDeskWorkspace() {
     }
     setShowSignIn(false);
     setSessionState("idle");
-    setConflictSession(null);
+    setSessionError("");
+    setSignedOutNotice("");
+    setReplacedDeviceNotice("");
     await signOut(auth);
   };
 
@@ -448,7 +453,9 @@ function LoanDeskWorkspace() {
       firebaseUserEmail={firebaseUser?.email ?? null}
       emailVerified={Boolean(firebaseUser?.emailVerified)}
       profile={profile}
-      sessionConflict={sessionState === "conflict" ? conflictSession : null}
+      sessionNotice={signedOutNotice || null}
+      onDismissSessionNotice={() => setSignedOutNotice("")}
+      sessionError={sessionState === "error" ? sessionError : null}
       checkingSession={sessionState === "checking"}
       onRetrySessionCheck={
         profile ? () => void verifyAndClaimDevice(profile) : undefined
@@ -456,6 +463,7 @@ function LoanDeskWorkspace() {
       onProfileUpdated={(updated) => setProfile(updated)}
       onBackToHome={() => {
         setShowSignIn(false);
+        setSignedOutNotice("");
         window.scrollTo({ top: 0 });
       }}
     />
@@ -719,6 +727,20 @@ function LoanDeskWorkspace() {
             wideView ? "max-w-none" : "max-w-7xl mx-auto"
           }`}
         >
+          {replacedDeviceNotice && (
+            <div className="mb-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900 flex items-center justify-between gap-3">
+              <span>{replacedDeviceNotice}</span>
+              <button
+                type="button"
+                onClick={() => setReplacedDeviceNotice("")}
+                className="text-blue-700 hover:text-blue-900 cursor-pointer shrink-0"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {dataError && (
             <div className="mb-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
               {dataError}

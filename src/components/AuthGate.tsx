@@ -11,15 +11,13 @@ import {
 import { auth, googleProvider } from "../lib/firebase";
 import { updateUserProfileDetails } from "../lib/firestore-data";
 import firebaseConfig from "../../firebase-applet-config.json";
-import type { ActiveSession, UserProfile } from "../types/loandesk";
-import { toMillis } from "../lib/subscription-data";
+import type { UserProfile } from "../types/loandesk";
 import {
   ArrowLeft,
   Clock,
   ExternalLink,
   LogOut,
   MailCheck,
-  MonitorSmartphone,
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
@@ -31,7 +29,9 @@ interface AuthGateProps {
   firebaseUserEmail: string | null;
   emailVerified: boolean;
   profile: UserProfile | null;
-  sessionConflict?: ActiveSession | null;
+  sessionNotice?: string | null;
+  onDismissSessionNotice?: () => void;
+  sessionError?: string | null;
   checkingSession?: boolean;
   onRetrySessionCheck?: () => void;
   onProfileUpdated: (profile: UserProfile) => void;
@@ -43,7 +43,9 @@ export function AuthGate({
   firebaseUserEmail,
   emailVerified,
   profile,
-  sessionConflict = null,
+  sessionNotice = null,
+  onDismissSessionNotice,
+  sessionError = null,
   checkingSession = false,
   onRetrySessionCheck,
   onProfileUpdated,
@@ -69,6 +71,7 @@ export function AuthGate({
     setAuthError("");
     setEmailProviderDisabled(false);
     setAuthNotice("");
+    onDismissSessionNotice?.();
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -86,6 +89,7 @@ export function AuthGate({
     setAuthError("");
     setEmailProviderDisabled(false);
     setAuthNotice("");
+    onDismissSessionNotice?.();
     try {
       if (mode === "signin") {
         await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -186,6 +190,12 @@ export function AuthGate({
                 ? "Create your account"
                 : "Reset your password"}
           </h2>
+
+          {sessionNotice && !authError && !authNotice && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+              {sessionNotice}
+            </div>
+          )}
 
           {authError && (
             <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs text-red-700 leading-relaxed space-y-2">
@@ -560,48 +570,19 @@ export function AuthGate({
     );
   }
 
-  if (sessionConflict) {
-    const signedInMs = toMillis(sessionConflict.signedInAt);
-    const signedInText = signedInMs
-      ? new Date(signedInMs).toLocaleString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "";
-
+  if (sessionError) {
     return (
       <div className="min-h-screen bg-brand-gradient flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white rounded-2xl p-8 shadow-xl">
-          <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-            <MonitorSmartphone className="w-5 h-5" />
+          <div className="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
+            <ShieldAlert className="w-5 h-5" />
           </div>
           <h1 className="mt-4 text-xl font-bold text-slate-900">
-            Already signed in on another device
+            Could not start your session
           </h1>
           <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-            Your account (<strong>{profile.email}</strong>) is currently active
-            on another device. Only one device can stay signed in at a time.
-            Please sign out from the previous device first, then try again here.
+            {sessionError}
           </p>
-
-          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 space-y-1">
-            <div>
-              <span className="text-amber-800/80">Active device:</span>{" "}
-              <strong className="font-semibold">
-                {sessionConflict.deviceLabel || "Another device"}
-              </strong>
-            </div>
-            {signedInText && (
-              <div>
-                <span className="text-amber-800/80">Signed in:</span>{" "}
-                <span className="font-mono">{signedInText}</span>
-              </div>
-            )}
-          </div>
-
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -621,7 +602,7 @@ export function AuthGate({
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${checkingSession ? "animate-spin" : ""}`}
                 />
-                <span>{checkingSession ? "Checking..." : "Check again"}</span>
+                <span>{checkingSession ? "Retrying..." : "Try again"}</span>
               </button>
             )}
           </div>

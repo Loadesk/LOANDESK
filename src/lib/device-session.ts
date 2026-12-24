@@ -67,9 +67,11 @@ export function getDeviceLabel(): string {
   return `${browser} · ${os}`.slice(0, 80);
 }
 
-export type ClaimSessionResult =
-  | { allowed: true; session: ActiveSession }
-  | { allowed: false; activeSession: ActiveSession };
+export interface ClaimSessionResult {
+  allowed: true;
+  session: ActiveSession;
+  replacedDeviceLabel?: string;
+}
 
 export async function claimDeviceSession(uid: string): Promise<ClaimSessionResult> {
   const path = `activeSessions/${uid}`;
@@ -83,12 +85,29 @@ export async function claimDeviceSession(uid: string): Promise<ClaimSessionResul
       const snap = await tx.get(ref);
       if (snap.exists()) {
         const current = snap.data() as ActiveSession;
-        if (current.deviceId && current.deviceId !== deviceId) {
+        const isOtherDevice = Boolean(current.deviceId && current.deviceId !== deviceId);
+
+        if (isOtherDevice) {
+          const nextSession: ActiveSession = {
+            userId: uid,
+            deviceId,
+            sessionToken,
+            deviceLabel,
+          };
+          tx.update(ref, {
+            deviceId,
+            sessionToken,
+            deviceLabel,
+            signedInAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
           return {
-            allowed: false as const,
-            activeSession: current,
+            allowed: true as const,
+            session: nextSession,
+            replacedDeviceLabel: current.deviceLabel || "Another device",
           };
         }
+
         tx.update(ref, {
           sessionToken,
           deviceLabel,
@@ -159,7 +178,7 @@ export function subscribeToOwnActiveSession(
       const data = snap.data() as ActiveSession;
       if (data.deviceId === localDeviceId) {
         sawOwnDoc = true;
-      } else {
+      } else if (sawOwnDoc || !snap.metadata.fromCache) {
         onInvalidated("other_device", data);
       }
     },

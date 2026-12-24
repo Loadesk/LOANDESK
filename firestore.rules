@@ -263,7 +263,7 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Single Active Device Session Lock (one active device per account; admin can reset stuck locks)
+    // Single Active Device Session Lock (one active device per account; signing in on a new device replaces the previous one)
     match /activeSessions/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -279,10 +279,21 @@ service cloud.firestore {
         && request.auth.uid == userId
         && isValidActiveSession(incoming())
         && incoming().userId == existing().userId
-        && incoming().deviceId == existing().deviceId
-        && incoming().signedInAt == existing().signedInAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['sessionToken', 'deviceLabel', 'updatedAt']);
+        && (
+          // Action: Refresh same device session
+          (
+            incoming().deviceId == existing().deviceId
+            && incoming().signedInAt == existing().signedInAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sessionToken', 'deviceLabel', 'updatedAt'])
+          ) ||
+          // Action: Take over session from another device (automatically signs out previous device)
+          (
+            incoming().deviceId != existing().deviceId
+            && incoming().signedInAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deviceId', 'sessionToken', 'deviceLabel', 'signedInAt', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(userId) && isSignedIn() && (
         isAdmin() || (request.auth.uid == userId && existing().userId == request.auth.uid)
       );
