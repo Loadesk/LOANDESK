@@ -301,7 +301,7 @@ export function LandingPage({ onOpenSignIn, heroImageUrl }: LandingPageProps) {
               Simple pricing for active loan advisors.
             </h2>
             <p className="mt-2 text-sm text-slate-600">
-              Approved accounts begin with a 7-day free trial. New registrations
+              Approved accounts begin with a 3-day free trial. New registrations
               are reviewed by the workspace owner before access is enabled.
             </p>
           </div>

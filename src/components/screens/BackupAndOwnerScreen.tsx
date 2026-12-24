@@ -822,7 +822,7 @@ export function OwnerDashboardScreen({
             <strong>Invite-Only mode is active:</strong> new sign-ups stay in{" "}
             <strong>Pending Approval</strong> and cannot view data or start a
             trial until you click <strong>Approve Access</strong>. Approved
-            advisors receive a 7-day free trial automatically, then see the
+            advisors receive a 3-day free trial automatically, then see the
             subscription screen (₹999/month or ₹9,999/year).
           </p>
         </div>
@@ -1193,7 +1193,7 @@ export function OwnerDashboardScreen({
                 onClick={() => applyQuickPlan(managingUser, "trial")}
                 className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-[#20519a] hover:bg-blue-100 cursor-pointer"
               >
-                Reset 7-Day Trial
+                Reset 3-Day Trial
               </button>
               <button
                 type="button"

@@ -356,7 +356,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Subscriptions (self-read + one-time 7-day trial creation; upgrades/renewals strictly owner-controlled)
+    // Subscriptions (self-read + one-time 3-day trial creation; upgrades/renewals strictly owner-controlled)
     match /subscriptions/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow list: if isAdmin();
@@ -378,7 +378,7 @@ service cloud.firestore {
             && incoming().updatedBy == request.auth.uid
             && incoming().startedAt == request.time
             && incoming().expiresAt > request.time
-            && incoming().expiresAt <= request.time + duration.value(8, 'd')
+            && incoming().expiresAt <= request.time + duration.value(4, 'd')
           )
         );
       allow update: if isValidId(userId)

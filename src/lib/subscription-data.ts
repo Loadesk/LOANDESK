@@ -24,7 +24,7 @@ import type {
   SubscriptionStatus,
 } from "../types/loandesk";
 
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 3;
 
 export interface PlanDefinition {
   id: PaidSubscriptionPlan;
@@ -179,7 +179,7 @@ export function evaluateSubscriptionAccess(
       ? "Yearly Plan (₹9,999)"
       : sub.plan === "monthly"
         ? "Monthly Plan (₹999)"
-        : "7-Day Free Trial";
+        : "3-Day Free Trial";
 
   let statusLabel = "Expired";
   if (isActivePaid) statusLabel = "Active";
