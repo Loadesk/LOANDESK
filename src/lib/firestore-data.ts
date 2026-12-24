@@ -16,6 +16,7 @@ import {
 import { db, handleFirestoreError, OperationType } from "./firebase";
 import {
   PRIME_OWNER_EMAIL,
+  type BankRmContact,
   type CashflowEntry,
   type Lender,
   type LoanApplication,
@@ -1259,6 +1260,116 @@ export async function deleteGraphic(id: string): Promise<void> {
   const path = `graphics/${id}`;
   try {
     await deleteDoc(doc(db, "graphics", id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Per-User Bank RM (Relationship Manager) Directory ---
+function normalizeBankRm(
+  id: string,
+  raw: Record<string, unknown>
+): BankRmContact {
+  return {
+    id,
+    userId: String(raw.userId || ""),
+    name: String(raw.name || ""),
+    bankName: String(raw.bankName || ""),
+    designation: String(raw.designation || ""),
+    phone: String(raw.phone || ""),
+    whatsappNumber: String(raw.whatsappNumber || ""),
+    email: String(raw.email || ""),
+    city: String(raw.city || ""),
+    coverageAreas: String(raw.coverageAreas || ""),
+    products: Array.isArray(raw.products)
+      ? raw.products.map((p) => String(p).trim()).filter(Boolean).slice(0, 15)
+      : [],
+    branchName: String(raw.branchName || ""),
+    notes: String(raw.notes || ""),
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export async function fetchUserBankRms(uid: string): Promise<BankRmContact[]> {
+  const path = "bankRms";
+  try {
+    const q = query(
+      collection(db, "bankRms"),
+      where("userId", "==", uid),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => normalizeBankRm(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => {
+        const bankCmp = a.bankName.localeCompare(b.bankName);
+        if (bankCmp !== 0) return bankCmp;
+        return a.name.localeCompare(b.name);
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveBankRm(
+  uid: string,
+  rm: Omit<BankRmContact, "id" | "userId" | "createdAt" | "updatedAt">,
+  existingId?: string
+): Promise<string> {
+  const id =
+    existingId || `rm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const path = `bankRms/${id}`;
+  const cleanProducts = Array.from(
+    new Set(
+      rm.products
+        .map((p) => p.trim().slice(0, 80))
+        .filter(Boolean)
+    )
+  ).slice(0, 15);
+
+  const payload = {
+    name: rm.name.trim().slice(0, 120),
+    bankName: rm.bankName.trim().slice(0, 120),
+    designation: rm.designation.trim().slice(0, 80),
+    phone: rm.phone.trim().slice(0, 20),
+    whatsappNumber: rm.whatsappNumber.trim().slice(0, 20),
+    email: rm.email.trim().slice(0, 160),
+    city: rm.city.trim().slice(0, 80),
+    coverageAreas: rm.coverageAreas.trim().slice(0, 300),
+    products: cleanProducts,
+    branchName: rm.branchName.trim().slice(0, 120),
+    notes: rm.notes.trim().slice(0, 1000),
+  };
+
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, "bankRms", existingId), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, "bankRms", id), {
+        ...payload,
+        userId: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      existingId ? OperationType.UPDATE : OperationType.CREATE,
+      path
+    );
+  }
+}
+
+export async function deleteBankRm(id: string): Promise<void> {
+  const path = `bankRms/${id}`;
+  try {
+    await deleteDoc(doc(db, "bankRms", id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

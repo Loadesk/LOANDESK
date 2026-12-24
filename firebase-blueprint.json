@@ -254,6 +254,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "deviceId", "sessionToken", "deviceLabel", "signedInAt", "updatedAt"]
+    },
+    "BankRmContact": {
+      "title": "BankRmContact",
+      "description": "Per-advisor Bank/NBFC Relationship Manager contact mapped to loan products and city coverage.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "whatsappNumber": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "coverageAreas": { "type": "string", "maxLength": 300 },
+        "products": { "type": "array", "description": "Handled loan products such as Home Loan, LAP, Business Loan, Used Car (max 15)." },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "bankName",
+        "designation",
+        "phone",
+        "whatsappNumber",
+        "email",
+        "city",
+        "coverageAreas",
+        "products",
+        "branchName",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -292,6 +329,10 @@
     "/activeSessions/{userId}": {
       "schema": { "$ref": "#/entities/ActiveSession" },
       "description": "Single active device session lock keyed by Auth UID."
+    },
+    "/bankRms/{rmId}": {
+      "schema": { "$ref": "#/entities/BankRmContact" },
+      "description": "Advisor-owned Bank/NBFC Relationship Manager directory contacts."
     }
   }
 }

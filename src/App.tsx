@@ -14,6 +14,7 @@ import {
   Maximize2,
   Menu,
   Minimize2,
+  PhoneCall,
   Plus,
   Settings,
   Star,
@@ -23,17 +24,20 @@ import { auth } from "./lib/firebase";
 import {
   approveUserAccess,
   deleteApplication,
+  deleteBankRm,
   deleteCashflow,
   deleteLender,
   ensureUserProfile,
   fetchAllUsersForOwner,
   fetchLenders,
   fetchUserApplications,
+  fetchUserBankRms,
   fetchUserCashflows,
   getFallbackCsvLenders,
   importCsvLendersIfMissing,
   isPrimeOwnerEmail,
   saveApplication,
+  saveBankRm,
   saveCashflow,
   saveLender,
   setUserBlockedStatus,
@@ -87,8 +91,10 @@ import {
 } from "./components/screens/ChecklistAndWorkflowScreen";
 import { LoanReportScreen } from "./components/screens/LoanReportScreen";
 import { SubscriptionScreen } from "./components/screens/SubscriptionScreen";
+import { BankRmDirectoryScreen } from "./components/screens/BankRmDirectoryScreen";
 import type {
   ActiveSession,
+  BankRmContact,
   BillingSettings,
   CashflowEntry,
   Lender,
@@ -120,6 +126,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "workflow", label: "Workflow Tracker", icon: Clock },
   { id: "loan-report", label: "Loan Report", icon: FileText },
   { id: "lenders", label: "Lender Master", icon: Building2 },
+  { id: "bank-rms", label: "Bank RM Directory", icon: PhoneCall },
   { id: "subscription", label: "Subscription & Billing", icon: CreditCard },
   { id: "data", label: "Data & Export", icon: Settings },
 ];
@@ -139,6 +146,7 @@ function LoanDeskWorkspace() {
   const [lenders, setLenders] = useState<Lender[]>([]);
   const [applications, setApplications] = useState<LoanApplication[]>([]);
   const [cashflows, setCashflows] = useState<CashflowEntry[]>([]);
+  const [bankRms, setBankRms] = useState<BankRmContact[]>([]);
   const [ownerUsers, setOwnerUsers] = useState<UserProfile[]>([]);
   const [subscription, setSubscription] = useState<SubscriptionRecord | null>(
     null
@@ -181,6 +189,7 @@ function LoanDeskWorkspace() {
         setOwnerSubscriptions({});
         setOwnerSubRequests([]);
         setOwnerActiveSessions({});
+        setBankRms([]);
         setSessionState("idle");
         setSessionError("");
         isSigningOutRef.current = false;
@@ -251,11 +260,12 @@ function LoanDeskWorkspace() {
     try {
       const primeOwner =
         isPrimeOwnerEmail(prof.email) && prof.role === "owner";
-      const [initialLenders, loadedApps, loadedFlows, loadedBilling] =
+      const [initialLenders, loadedApps, loadedFlows, loadedBankRms, loadedBilling] =
         await Promise.all([
           fetchLenders(),
           fetchUserApplications(prof.userId),
           fetchUserCashflows(prof.userId),
+          fetchUserBankRms(prof.userId),
           fetchBillingSettings(),
         ]);
 
@@ -272,6 +282,7 @@ function LoanDeskWorkspace() {
       setLenders(loadedLenders);
       setApplications(loadedApps);
       setCashflows(loadedFlows);
+      setBankRms(loadedBankRms);
       setBillingSettings(loadedBilling);
 
       if (primeOwner) {
@@ -923,6 +934,21 @@ function LoanDeskWorkspace() {
                   }}
                   onDelete={async (id) => {
                     await deleteLender(id);
+                    await loadWorkspaceData(profile);
+                  }}
+                />
+              )}
+
+              {activeTab === "bank-rms" && (
+                <BankRmDirectoryScreen
+                  bankRms={bankRms}
+                  lenders={lenders}
+                  onSave={async (data, existingId) => {
+                    await saveBankRm(profile.userId, data, existingId);
+                    await loadWorkspaceData(profile);
+                  }}
+                  onDelete={async (id) => {
+                    await deleteBankRm(id);
                     await loadWorkspaceData(profile);
                   }}
                 />

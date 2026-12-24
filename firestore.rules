@@ -255,6 +255,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBankRm(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'bankName', 'designation', 'phone', 'whatsappNumber',
+          'email', 'city', 'coverageAreas', 'products', 'branchName', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'bankName', 'designation', 'phone', 'whatsappNumber',
+          'email', 'city', 'coverageAreas', 'products', 'branchName', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 120
+        && data.designation is string && data.designation.size() <= 80
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 20
+        && data.email is string && data.email.size() <= 160
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.coverageAreas is string && data.coverageAreas.size() <= 300
+        && data.products is list && data.products.size() <= 15
+        && (data.products.size() == 0 || (data.products[0] is string && data.products[0].size() <= 80))
+        && data.branchName is string && data.branchName.size() <= 120
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Admins registry (read-only by admins)
@@ -536,6 +564,40 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(graphicId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Advisor Bank RM (Relationship Manager) Directory (PII isolated to owner of directory or prime owner)
+    match /bankRms/{rmId} {
+      allow get: if isValidId(rmId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(rmId)
+        && isVerified()
+        && isValidBankRm(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription();
+      allow update: if isValidId(rmId)
+        && isVerified()
+        && isValidBankRm(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isActiveUser()
+        && hasValidSubscription()
+        && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'bankName', 'designation', 'phone', 'whatsappNumber',
+              'email', 'city', 'coverageAreas', 'products', 'branchName',
+              'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(rmId) && isActiveUser() && (existing().userId == request.auth.uid || isAdmin());
     }
   }
 }

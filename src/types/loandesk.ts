@@ -104,6 +104,41 @@ export type ApplicationStage =
   | "Disbursed"
   | "Declined";
 
+export const RM_PRODUCT_OPTIONS = [
+  "Home Loan",
+  "LAP",
+  "Business Loan",
+  "Used Car",
+  "Personal Loan",
+  "MSME Loan",
+  "Balance Transfer",
+  "New Car",
+  "Commercial Vehicle",
+  "Working Capital",
+  "Construction Finance",
+  "Machinery Finance",
+  "Education Loan",
+  "Gold Loan",
+] as const;
+
+export interface BankRmContact {
+  id: string;
+  userId: string;
+  name: string;
+  bankName: string;
+  designation: string;
+  phone: string;
+  whatsappNumber: string;
+  email: string;
+  city: string;
+  coverageAreas: string;
+  products: string[];
+  branchName: string;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface Lender {
   id: string;
   name: string;
@@ -288,5 +323,6 @@ export type NavTabId =
   | "workflow"
   | "data"
   | "lenders"
+  | "bank-rms"
   | "loan-report"
   | "subscription";
