@@ -289,5 +289,4 @@ export type NavTabId =
   | "data"
   | "lenders"
   | "loan-report"
-  | "subscription"
-  | "tutorial";
+  | "subscription";

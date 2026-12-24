@@ -8,7 +8,6 @@ import {
   Crown,
   FileSpreadsheet,
   FileText,
-  Film,
   IndianRupee,
   LayoutGrid,
   ListChecks,
@@ -88,7 +87,6 @@ import {
 } from "./components/screens/ChecklistAndWorkflowScreen";
 import { LoanReportScreen } from "./components/screens/LoanReportScreen";
 import { SubscriptionScreen } from "./components/screens/SubscriptionScreen";
-import { TutorialStudioScreen } from "./components/screens/TutorialStudioScreen";
 import type {
   ActiveSession,
   BillingSettings,
@@ -123,7 +121,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: "loan-report", label: "Loan Report", icon: FileText },
   { id: "lenders", label: "Lender Master", icon: Building2 },
   { id: "subscription", label: "Subscription & Billing", icon: CreditCard },
-  { id: "tutorial", label: "Demo & Tutorial", icon: Film },
   { id: "data", label: "Data & Export", icon: Settings },
 ];
 
@@ -489,7 +486,6 @@ function LoanDeskWorkspace() {
     subLoaded &&
     !subAccess.hasAccess &&
     activeTab !== "subscription" &&
-    activeTab !== "tutorial" &&
     activeTab !== "data";
 
   const handleCreateAppFromMatch = (
@@ -589,7 +585,6 @@ function LoanDeskWorkspace() {
             subLoaded &&
             !subAccess.hasAccess &&
             item.id !== "subscription" &&
-            item.id !== "tutorial" &&
             item.id !== "data";
           return (
             <button
@@ -958,8 +953,6 @@ function LoanDeskWorkspace() {
                   }}
                 />
               )}
-
-              {activeTab === "tutorial" && <TutorialStudioScreen />}
 
               {activeTab === "data" && (
                 <BackupScreen
