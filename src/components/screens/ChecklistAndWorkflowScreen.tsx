@@ -1,24 +1,11 @@
 import { useMemo, useState } from "react";
-import { CheckSquare, Download, MessageCircle, Square } from "lucide-react";
-import { WhatsAppShareModal } from "../WhatsAppShareModal";
-import { exportToCSV, formatINR } from "../../lib/loan-math";
+import { CheckSquare, Download, Square } from "lucide-react";
+import { exportToCSV } from "../../lib/loan-math";
 import { getRequiredDocuments } from "../../lib/document-matrix";
 import {
   BORROWER_CONSTITUTIONS,
   LOAN_PRODUCTS,
-  type ApplicationStage,
-  type LoanApplication,
 } from "../../types/loandesk";
-
-const ALL_STAGES: ApplicationStage[] = [
-  "Lead",
-  "Intake",
-  "Docs Pending",
-  "Logged In",
-  "Sanctioned",
-  "Disbursed",
-  "Declined",
-];
 
 export function DocumentChecklistScreen() {
   const [loanProduct, setLoanProduct] = useState<string>(LOAN_PRODUCTS[0]);
@@ -256,134 +243,4 @@ export function DocumentChecklistScreen() {
   );
 }
 
-interface WorkflowTrackerScreenProps {
-  applications: LoanApplication[];
-  isOwner: boolean;
-  onChangeStage: (
-    app: LoanApplication,
-    nextStage: ApplicationStage
-  ) => Promise<void>;
-}
-
-export function WorkflowTrackerScreen({
-  applications,
-  isOwner,
-  onChangeStage,
-}: WorkflowTrackerScreenProps) {
-  const [shareApp, setShareApp] = useState<LoanApplication | null>(null);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-          Workflow Tracker
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Monitor every loan file across stages from Intake to Disbursed.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {ALL_STAGES.map((stage) => {
-          const items = applications.filter((a) => a.stage === stage);
-          return (
-            <div
-              key={stage}
-              className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <h2 className="text-sm font-bold text-slate-900">{stage}</h2>
-                <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-                  {items.length}
-                </span>
-              </div>
-
-              {items.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">
-                  No cases in {stage}
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {items.map((app) => {
-                    const locked = app.stage === "Disbursed" && !isOwner;
-                    return (
-                      <div
-                        key={app.id}
-                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-bold text-slate-900">
-                              {app.applicantName}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {app.loanType} · {app.lenderName || "Unassigned"}
-                            </div>
-                          </div>
-                          <div className="text-xs font-mono tabular-nums font-semibold text-slate-900">
-                            {formatINR(
-                              app.sanctionedAmount || app.requestedAmount
-                            )}
-                          </div>
-                        </div>
-
-                        <select
-                          disabled={locked}
-                          value={app.stage}
-                          onChange={(e) =>
-                            onChangeStage(
-                              app,
-                              e.target.value as ApplicationStage
-                            )
-                          }
-                          className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 disabled:opacity-60"
-                        >
-                          {ALL_STAGES.map((s) => (
-                            <option key={s} value={s}>
-                              Move to: {s}
-                            </option>
-                          ))}
-                        </select>
-
-                        <button
-                          type="button"
-                          onClick={() => setShareApp(app)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          Share via WhatsApp
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      <WhatsAppShareModal
-        open={Boolean(shareApp)}
-        onClose={() => setShareApp(null)}
-        initialPayload={
-          shareApp
-            ? {
-                applicantName: shareApp.applicantName,
-                mobile: shareApp.mobile,
-                loanType: shareApp.loanType,
-                lenderName: shareApp.lenderName,
-                stage: shareApp.stage,
-                applicationDate: shareApp.applicationDate,
-                requestedAmount: shareApp.requestedAmount,
-                sanctionedAmount: shareApp.sanctionedAmount || undefined,
-                interestRate: shareApp.interestRate,
-                tenureMonths: shareApp.tenureMonths,
-                notes: shareApp.notes,
-              }
-            : null
-        }
-      />
-    </div>
-  );
-}
+export { WorkflowTrackerScreen } from "./WorkflowTrackerScreen";
