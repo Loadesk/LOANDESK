@@ -41,6 +41,7 @@ import {
   saveCashflow,
   saveLender,
   setUserBlockedStatus,
+  setUserDemoStatus,
   updateUserProfileDetails,
 } from "./lib/firestore-data";
 import {
@@ -791,6 +792,10 @@ function LoanDeskWorkspace() {
                   }}
                   onToggleBlock={async (userId, blocked) => {
                     await setUserBlockedStatus(userId, blocked);
+                    await loadWorkspaceData(profile);
+                  }}
+                  onToggleDemo={async (userId, isDemo) => {
+                    await setUserDemoStatus(userId, isDemo);
                     await loadWorkspaceData(profile);
                   }}
                   onResetUserSession={async (userId) => {

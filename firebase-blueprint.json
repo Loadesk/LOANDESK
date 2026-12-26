@@ -12,6 +12,7 @@
         "role": { "type": "string", "enum": ["advisor", "owner"] },
         "blocked": { "type": "boolean" },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved"] },
+        "isDemo": { "type": "boolean", "description": "When true, excludes this user and their payments from owner dashboard KPI totals." },
         "appCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

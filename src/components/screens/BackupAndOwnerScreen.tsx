@@ -205,6 +205,7 @@ interface OwnerDashboardScreenProps {
   billingSettings: BillingSettings;
   onApproveUser: (userId: string) => Promise<void>;
   onToggleBlock: (userId: string, blocked: boolean) => Promise<void>;
+  onToggleDemo: (userId: string, isDemo: boolean) => Promise<void>;
   onResetUserSession: (userId: string) => Promise<void>;
   onApproveRequest: (
     request: SubscriptionRequest,
@@ -235,6 +236,7 @@ export function OwnerDashboardScreen({
   billingSettings,
   onApproveUser,
   onToggleBlock,
+  onToggleDemo,
   onResetUserSession,
   onApproveRequest,
   onRejectRequest,
@@ -246,7 +248,14 @@ export function OwnerDashboardScreen({
   >("users");
   const [search, setSearch] = useState("");
   const [accessFilter, setAccessFilter] = useState<
-    "all" | "pending" | "active" | "paid" | "trial" | "expired" | "blocked"
+    | "all"
+    | "pending"
+    | "active"
+    | "paid"
+    | "trial"
+    | "expired"
+    | "blocked"
+    | "demo"
   >("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [requestNotes, setRequestNotes] = useState<Record<string, string>>({});
@@ -291,11 +300,27 @@ export function OwnerDashboardScreen({
     [users, currentUserId]
   );
 
+  const realUsers = useMemo(
+    () => managedUsers.filter((u) => !u.isDemo),
+    [managedUsers]
+  );
+
+  const demoUsers = useMemo(
+    () => managedUsers.filter((u) => Boolean(u.isDemo)),
+    [managedUsers]
+  );
+
+  const demoUserIds = useMemo(
+    () => new Set(demoUsers.map((u) => u.userId)),
+    [demoUsers]
+  );
+
   const filteredUsers = useMemo(() => {
     return managedUsers.filter((u) => {
       const sub = subscriptionsByUser[u.userId] ?? null;
       const access = evaluateSubscriptionAccess(sub, false);
       const isPending = u.blocked && u.approvalStatus === "pending";
+      if (accessFilter === "demo" && !u.isDemo) return false;
       if (accessFilter === "pending" && !isPending) return false;
       if (accessFilter === "active" && u.blocked) return false;
       if (accessFilter === "blocked" && (!u.blocked || isPending)) return false;
@@ -320,26 +345,31 @@ export function OwnerDashboardScreen({
     );
   }, [subscriptionRequests, requestFilter]);
 
-  const pendingApprovalCount = managedUsers.filter(
+  // All KPI figures strictly exclude demo users and their payments
+  const realSubscriptionRequests = useMemo(
+    () => subscriptionRequests.filter((r) => !demoUserIds.has(r.userId)),
+    [subscriptionRequests, demoUserIds]
+  );
+  const pendingApprovalCount = realUsers.filter(
     (u) => u.blocked && u.approvalStatus === "pending"
   ).length;
-  const blockedCount = managedUsers.filter(
+  const blockedCount = realUsers.filter(
     (u) => u.blocked && u.approvalStatus !== "pending"
   ).length;
-  const activePaidCount = managedUsers.filter((u) =>
+  const activePaidCount = realUsers.filter((u) =>
     evaluateSubscriptionAccess(subscriptionsByUser[u.userId] ?? null, false)
       .isActivePaid
   ).length;
-  const mrrInr = managedUsers.reduce((sum, u) => {
+  const mrrInr = realUsers.reduce((sum, u) => {
     const sub = subscriptionsByUser[u.userId] ?? null;
     const access = evaluateSubscriptionAccess(sub, false);
     if (!access.isActivePaid || !sub) return sum;
     return sum + (sub.plan === "yearly" ? Math.round(9999 / 12) : 999);
   }, 0);
-  const pendingRequestsCount = subscriptionRequests.filter(
+  const pendingRequestsCount = realSubscriptionRequests.filter(
     (r) => r.status === "pending"
   ).length;
-  const collectedRevenueInr = subscriptionRequests
+  const collectedRevenueInr = realSubscriptionRequests
     .filter((r) => r.status === "approved")
     .reduce((sum, r) => sum + (r.amountInr || 0), 0);
 
@@ -478,8 +508,13 @@ export function OwnerDashboardScreen({
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs text-slate-500">Signed-up users</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-            {managedUsers.length}
+            {realUsers.length}
           </p>
+          {demoUsers.length > 0 && (
+            <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+              {demoUsers.length} demo excluded
+            </p>
+          )}
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
           <p className="text-xs text-slate-500">Active paid plans</p>
@@ -535,7 +570,7 @@ export function OwnerDashboardScreen({
           }`}
         >
           <Users className="w-3.5 h-3.5" />
-          Users &amp; Plans ({managedUsers.length})
+          Users &amp; Plans ({realUsers.length})
         </button>
         <button
           type="button"
@@ -618,13 +653,14 @@ export function OwnerDashboardScreen({
                     "expired",
                     "active",
                     "blocked",
+                    "demo",
                   ] as const
                 ).map((status) => (
                   <button
                     key={status}
                     type="button"
                     onClick={() => setAccessFilter(status)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize cursor-pointer ${
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize cursor-pointer whitespace-nowrap ${
                       accessFilter === status
                         ? "bg-white text-slate-900 shadow-xs"
                         : "text-slate-600 hover:text-slate-900"
@@ -632,7 +668,9 @@ export function OwnerDashboardScreen({
                   >
                     {status === "pending" && pendingApprovalCount > 0
                       ? `Pending (${pendingApprovalCount})`
-                      : status}
+                      : status === "demo" && demoUsers.length > 0
+                        ? `Demo (${demoUsers.length})`
+                        : status}
                   </button>
                 ))}
               </div>
@@ -684,7 +722,12 @@ export function OwnerDashboardScreen({
                     return (
                       <tr key={u.userId}>
                         <td className="text-slate-900 font-medium">
-                          {u.name || "—"}
+                          <div>{u.name || "—"}</div>
+                          {u.isDemo && (
+                            <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+                              Demo user · excluded from stats
+                            </div>
+                          )}
                         </td>
                         <td className="text-slate-800">{u.email}</td>
                         <td className="font-mono tabular-nums text-slate-700">
@@ -786,6 +829,30 @@ export function OwnerDashboardScreen({
                                   : "Reset Device"}
                               </button>
                             )}
+                            <button
+                              type="button"
+                              disabled={busyId === `demo_${u.userId}`}
+                              onClick={() =>
+                                runAction(
+                                  `demo_${u.userId}`,
+                                  () => onToggleDemo(u.userId, !u.isDemo),
+                                  u.isDemo
+                                    ? `Removed demo tag from ${u.email}. Now counted in real user stats.`
+                                    : `Marked ${u.email} as a demo user. Excluded from KPI cards.`
+                                )
+                              }
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 cursor-pointer whitespace-nowrap ${
+                                u.isDemo
+                                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              {busyId === `demo_${u.userId}`
+                                ? "Updating..."
+                                : u.isDemo
+                                  ? "Remove Demo"
+                                  : "Mark as Demo"}
+                            </button>
                             {!(u.blocked && u.approvalStatus === "pending") && (
                               <button
                                 type="button"
@@ -892,6 +959,11 @@ export function OwnerDashboardScreen({
                           {req.userEmail}
                           {req.userMobile ? ` · ${req.userMobile}` : ""}
                         </div>
+                        {demoUserIds.has(req.userId) && (
+                          <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+                            Demo user · excluded from revenue
+                          </div>
+                        )}
                       </td>
                       <td className="capitalize font-medium text-slate-900 whitespace-nowrap">
                         {req.plan} ({req.billingCycleDays}d)
@@ -1130,6 +1202,11 @@ export function OwnerDashboardScreen({
                 <p className="text-xs text-slate-600 mt-0.5">
                   {managingUser.name} · {managingUser.email}
                 </p>
+                {managingUser.isDemo && (
+                  <p className="text-[11px] font-medium text-amber-700 mt-1">
+                    Demo user — plan changes are excluded from dashboard KPIs.
+                  </p>
+                )}
               </div>
               <button
                 type="button"

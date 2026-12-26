@@ -77,6 +77,7 @@ export interface UserProfile {
   role: UserRole;
   blocked: boolean;
   approvalStatus?: "pending" | "approved";
+  isDemo?: boolean;
   appCount: number;
   createdAt?: unknown;
   updatedAt?: unknown;

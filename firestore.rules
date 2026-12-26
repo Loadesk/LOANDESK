@@ -55,7 +55,7 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'name', 'email', 'mobile', 'role', 'blocked', 'appCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['userId', 'name', 'email', 'mobile', 'role', 'blocked', 'approvalStatus', 'appCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'email', 'mobile', 'role', 'blocked', 'approvalStatus', 'isDemo', 'appCount', 'createdAt', 'updatedAt'])
         && isValidId(data.userId)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
@@ -63,6 +63,7 @@ service cloud.firestore {
         && data.role in ['advisor', 'owner']
         && data.blocked is bool
         && (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved'])
+        && (!('isDemo' in data) || data.isDemo is bool)
         && data.appCount is int && data.appCount >= 0 && data.appCount <= 100000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -338,7 +339,7 @@ service cloud.firestore {
         && incoming().userId == request.auth.uid
         && (
           (isAdmin() && incoming().role == 'owner' && incoming().blocked == false && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'approved')) ||
-          (incoming().role == 'advisor' && incoming().blocked == true && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'pending'))
+          (incoming().role == 'advisor' && incoming().blocked == true && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'pending') && (!('isDemo' in incoming()) || incoming().isDemo == false))
         )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -350,7 +351,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'approvalStatus', 'role', 'name', 'mobile', 'appCount', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'approvalStatus', 'isDemo', 'role', 'name', 'mobile', 'appCount', 'updatedAt'])) ||
           (request.auth.uid == userId && !isBlocked() && incoming().role == 'advisor' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'appCount', 'role', 'updatedAt']))
         );
       allow delete: if false;

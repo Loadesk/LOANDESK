@@ -146,6 +146,21 @@ export async function approveUserAccess(targetUserId: string): Promise<void> {
   }
 }
 
+export async function setUserDemoStatus(
+  targetUserId: string,
+  isDemo: boolean
+): Promise<void> {
+  const path = `users/${targetUserId}`;
+  try {
+    await updateDoc(doc(db, "users", targetUserId), {
+      isDemo,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 function sanitizePropertyLtvMap(
   raw: unknown
 ): Record<string, PropertyLtvOverride> {
