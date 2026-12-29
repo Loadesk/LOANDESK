@@ -1,6 +1,16 @@
-import { useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, MapPin, Plus, Search, X } from "lucide-react";
 import { AmountInput } from "./AmountInput";
+import {
+  COVERAGE_RANGE_OPTIONS,
+  GUJARAT_CITIES,
+  extractCoverageBaseCity,
+  extractCoverageRange,
+  formatCoverageEntry,
+  joinCoverageAreas,
+  parseCoverageAreas,
+  upsertCoverageArea,
+} from "../lib/gujarat-cities";
 import { parseAmountInput } from "../lib/loan-math";
 import {
   CUSTOMER_PROFILES,
@@ -181,6 +191,115 @@ export function LenderFormCard({
   const [expandedProductPropLtv, setExpandedProductPropLtv] = useState<
     Record<string, boolean>
   >({});
+
+  // Gujarat multi-city & KM range coverage selector state
+  const [selectedCity, setSelectedCity] = useState("");
+  const [customCity, setCustomCity] = useState("");
+  const [selectedRange, setSelectedRange] = useState("");
+  const [customRange, setCustomRange] = useState("");
+  const [showCityGrid, setShowCityGrid] = useState(false);
+  const [citySearch, setCitySearch] = useState("");
+  const [coverageWarning, setCoverageWarning] = useState<string | null>(null);
+
+  const coverageItems = useMemo(
+    () => parseCoverageAreas(draft.coverageAreas),
+    [draft.coverageAreas]
+  );
+
+  const selectedCityBaseSet = useMemo(
+    () =>
+      new Set(
+        coverageItems.map((item) => extractCoverageBaseCity(item).toLowerCase())
+      ),
+    [coverageItems]
+  );
+
+  const filteredGujaratCities = useMemo(() => {
+    const q = citySearch.trim().toLowerCase();
+    if (!q) return GUJARAT_CITIES;
+    return GUJARAT_CITIES.filter((c) => c.toLowerCase().includes(q));
+  }, [citySearch]);
+
+  const effectiveRangeText =
+    selectedRange === "__custom__" ? customRange.trim() : selectedRange;
+
+  const commitCoverageList = (nextList: string[]) => {
+    const serialized = joinCoverageAreas(nextList);
+    if (serialized.length > 500) {
+      setCoverageWarning(
+        "Coverage list reached the 500-character limit. Remove some cities or use \"All Gujarat\" / \"Pan India\"."
+      );
+      return;
+    }
+    setCoverageWarning(null);
+    onChange({ ...draft, coverageAreas: serialized });
+  };
+
+  const handleAddCity = () => {
+    const targetCity =
+      selectedCity === "__custom__" ? customCity.trim() : selectedCity.trim();
+    if (!targetCity) return;
+    const next = upsertCoverageArea(
+      coverageItems,
+      targetCity,
+      effectiveRangeText
+    );
+    commitCoverageList(next);
+    if (joinCoverageAreas(next).length <= 500) {
+      setSelectedCity("");
+      setCustomCity("");
+    }
+  };
+
+  const handleToggleGridCity = (city: string) => {
+    const lower = city.toLowerCase();
+    const existingIdx = coverageItems.findIndex(
+      (item) => extractCoverageBaseCity(item).toLowerCase() === lower
+    );
+    if (existingIdx >= 0) {
+      const next = coverageItems.filter((_, i) => i !== existingIdx);
+      commitCoverageList(next);
+      return;
+    }
+    const next = [...coverageItems, formatCoverageEntry(city, effectiveRangeText)];
+    commitCoverageList(next);
+  };
+
+  const handleRemoveCoverageItem = (index: number) => {
+    commitCoverageList(coverageItems.filter((_, i) => i !== index));
+  };
+
+  const handleEditCoverageChip = (item: string) => {
+    const base = extractCoverageBaseCity(item);
+    const rng = extractCoverageRange(item);
+    const isKnownGujarat = GUJARAT_CITIES.some(
+      (c) => c.toLowerCase() === base.toLowerCase()
+    );
+    if (isKnownGujarat) {
+      const canonical =
+        GUJARAT_CITIES.find((c) => c.toLowerCase() === base.toLowerCase()) ||
+        base;
+      setSelectedCity(canonical);
+      setCustomCity("");
+    } else {
+      setSelectedCity("__custom__");
+      setCustomCity(base);
+    }
+
+    const matchingPreset = COVERAGE_RANGE_OPTIONS.find(
+      (opt) => opt.toLowerCase() === rng.toLowerCase()
+    );
+    if (matchingPreset !== undefined) {
+      setSelectedRange(matchingPreset);
+      setCustomRange("");
+    } else if (rng) {
+      setSelectedRange("__custom__");
+      setCustomRange(rng);
+    } else {
+      setSelectedRange("");
+      setCustomRange("");
+    }
+  };
 
   const toggleArr = (list: string[], value: string) =>
     list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
@@ -506,16 +625,282 @@ export function LenderFormCard({
         />
       </div>
 
-      <div className="space-y-1">
-        <label className="block text-xs font-semibold text-slate-700">
-          Cities / states covered (comma separated, or Pan India)
-        </label>
-        <input
-          type="text"
-          value={draft.coverageAreas}
-          onChange={(e) => onChange({ ...draft, coverageAreas: e.target.value })}
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
-        />
+      {/* Coverage Areas & Gujarat Cities Multi-Selector */}
+      <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/60">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-[#20519a]" />
+            <label className="text-xs font-bold text-slate-900">
+              Cities / coverage areas (Gujarat cities &amp; KM range)
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => commitCoverageList(["All Gujarat"])}
+              className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                draft.coverageAreas.trim().toLowerCase() === "all gujarat"
+                  ? "border-[#183f7e] bg-[#183f7e] text-white"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              All Gujarat
+            </button>
+            <button
+              type="button"
+              onClick={() => commitCoverageList(["Pan India"])}
+              className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                draft.coverageAreas.trim().toLowerCase() === "pan india"
+                  ? "border-[#183f7e] bg-[#183f7e] text-white"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              Pan India
+            </button>
+            {coverageItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => commitCoverageList([])}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* One-by-one city + range builder */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div className="sm:col-span-5 space-y-1">
+            <label className="block text-[11px] font-semibold text-slate-600">
+              Select Gujarat city
+            </label>
+            <select
+              aria-label="Select Gujarat city"
+              value={selectedCity}
+              onChange={(e) => setSelectedCity(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#20519a] focus:outline-none"
+            >
+              <option value="">Choose a Gujarat city...</option>
+              {GUJARAT_CITIES.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+              <option value="__custom__">Other / Custom city or area...</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-4 space-y-1">
+            <label className="block text-[11px] font-semibold text-slate-600">
+              Area range (optional)
+            </label>
+            <select
+              aria-label="Select area range"
+              value={selectedRange}
+              onChange={(e) => setSelectedRange(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-[#20519a] focus:outline-none"
+            >
+              <option value="">Exact city only</option>
+              {COVERAGE_RANGE_OPTIONS.filter(Boolean).map((rng) => (
+                <option key={rng} value={rng}>
+                  {rng}
+                </option>
+              ))}
+              <option value="__custom__">Custom range...</option>
+            </select>
+          </div>
+
+          <div className="sm:col-span-3">
+            <button
+              type="button"
+              onClick={handleAddCity}
+              disabled={
+                selectedCity === "__custom__"
+                  ? !customCity.trim()
+                  : !selectedCity
+              }
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#183f7e] px-3 py-2 text-xs font-semibold text-white hover:bg-[#133264] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add city</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Optional custom inputs */}
+        {(selectedCity === "__custom__" || selectedRange === "__custom__") && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {selectedCity === "__custom__" && (
+              <input
+                type="text"
+                value={customCity}
+                onChange={(e) => setCustomCity(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddCity();
+                  }
+                }}
+                placeholder="Type custom city / region (e.g. Mumbai, Geo Limit)"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#20519a] focus:outline-none"
+              />
+            )}
+            {selectedRange === "__custom__" && (
+              <input
+                type="text"
+                value={customRange}
+                onChange={(e) => setCustomRange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddCity();
+                  }
+                }}
+                placeholder="Type custom range (e.g. Near 60 KM, Within 40 KM)"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-[#20519a] focus:outline-none"
+              />
+            )}
+          </div>
+        )}
+
+        {/* Selected Coverage Chips */}
+        {coverageItems.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-slate-500">
+              Selected ({coverageItems.length}) · Click a city tag to change its
+              KM range
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {coverageItems.map((item, idx) => (
+                <span
+                  key={`${item}-${idx}`}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#c7dbfc] bg-[#eef4ff] pl-2.5 pr-1 py-1 text-xs font-medium text-[#183f7e]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleEditCoverageChip(item)}
+                    title="Click to edit city or KM range"
+                    className="hover:underline cursor-pointer"
+                  >
+                    {item}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCoverageItem(idx)}
+                    aria-label={`Remove ${item}`}
+                    className="rounded p-0.5 text-[#183f7e]/70 hover:bg-[#dce8ff] hover:text-red-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Expandable Multi-Select Grid for picking multiple Gujarat cities quickly */}
+        <div className="border-t border-slate-200/80 pt-2.5 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setShowCityGrid((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#20519a] hover:underline cursor-pointer"
+          >
+            {showCityGrid ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {showCityGrid
+                ? "Hide all Gujarat cities checklist"
+                : `Browse & tick multiple Gujarat cities (${GUJARAT_CITIES.length})`}
+            </span>
+          </button>
+
+          {showCityGrid && (
+            <div className="space-y-2.5 bg-white border border-slate-200 rounded-lg p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={citySearch}
+                    onChange={(e) => setCitySearch(e.target.value)}
+                    placeholder="Search Gujarat cities..."
+                    className="w-full rounded-md border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:border-[#20519a] focus:outline-none"
+                  />
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  New ticks apply:{" "}
+                  <strong className="text-slate-700">
+                    {effectiveRangeText || "Exact city only"}
+                  </strong>
+                </span>
+              </div>
+
+              <div className="max-h-48 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 pr-1">
+                {filteredGujaratCities.map((city) => {
+                  const checked = selectedCityBaseSet.has(city.toLowerCase());
+                  return (
+                    <label
+                      key={city}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium cursor-pointer select-none transition-colors ${
+                        checked
+                          ? "border-[#20519a] bg-[#eef4ff] text-[#183f7e]"
+                          : "border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleGridCity(city)}
+                        className="accent-[#183f7e] shrink-0"
+                      />
+                      <span className="truncate">{city}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Manual edit / preview synced with saved coverageAreas */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-[11px] text-slate-500">
+              Saved coverage summary (comma separated, editable)
+            </label>
+            {draft.coverageAreas.length >= 350 && (
+              <span
+                className={`text-[11px] font-mono tabular-nums ${
+                  draft.coverageAreas.length >= 480
+                    ? "text-red-600 font-semibold"
+                    : "text-amber-700"
+                }`}
+              >
+                {draft.coverageAreas.length}/500
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            maxLength={500}
+            value={draft.coverageAreas}
+            onChange={(e) => {
+              setCoverageWarning(null);
+              onChange({ ...draft, coverageAreas: e.target.value });
+            }}
+            placeholder="e.g. Rajkot Near 50 KM, Morbi, Jamnagar"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-[#20519a] focus:outline-none"
+          />
+          {coverageWarning && (
+            <p className="text-[11px] font-medium text-amber-700">
+              {coverageWarning}
+            </p>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2">

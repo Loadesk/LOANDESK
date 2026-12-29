@@ -15,6 +15,7 @@ import {
   formatLenderTenure,
   formatLenderTicket,
 } from "../../lib/lender-matching";
+import { GUJARAT_CITIES } from "../../lib/gujarat-cities";
 import { exportToCSV, formatINR, parseAmountInput } from "../../lib/loan-math";
 import {
   CUSTOMER_PROFILES,
@@ -347,10 +348,17 @@ export function LenderMatchingScreen({
             </label>
             <input
               type="text"
+              list="ld-match-gujarat-cities"
+              placeholder="Select or type city"
               value={city}
               onChange={(e) => setCity(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
+            <datalist id="ld-match-gujarat-cities">
+              {GUJARAT_CITIES.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </div>
 
           <div className="space-y-1">
@@ -788,6 +796,11 @@ export function LenderMatchingScreen({
                         <div className="mt-1 text-xs font-semibold text-emerald-700">
                           {l.active ? "Verified" : "Paused"}
                         </div>
+                        {l.coverageAreas && (
+                          <div className="mt-0.5 text-[11px] text-slate-500 line-clamp-2 max-w-[240px]">
+                            {l.coverageAreas}
+                          </div>
+                        )}
                         {isOwner && (
                           <div className="mt-2 flex items-center gap-2 no-print">
                             <button

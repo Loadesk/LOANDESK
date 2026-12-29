@@ -3,6 +3,7 @@ import type {
   LenderMatchResult,
   MatchCandidateProfile,
 } from "../types/loandesk";
+import { isGujaratCity } from "./gujarat-cities";
 import { calculateEligibility, calculateEMI, formatINR } from "./loan-math";
 
 export interface EffectiveLenderPolicy {
@@ -222,18 +223,23 @@ export function evaluateLenders(
       const cov = (lender.coverageAreas || "").trim().toLowerCase();
       if (cov && cov !== "pan india" && (profile.city || profile.stateName)) {
         const areas = cov
-          .split(",")
+          .split(/[,/]+/)
           .map((s) => s.trim())
           .filter(Boolean);
         const cCity = (profile.city || "").trim().toLowerCase();
         const cState = (profile.stateName || "").trim().toLowerCase();
-        const matchesArea = areas.some(
-          (a) =>
+        const cityInGujarat = cCity ? isGujaratCity(cCity) : false;
+        const matchesArea = areas.some((a) => {
+          if (a === "all gujarat" || a === "gujarat") {
+            return cState.includes("gujarat") || cityInGujarat;
+          }
+          return (
             (cCity && a.includes(cCity)) ||
             (cState && a.includes(cState)) ||
             (cCity && cCity.includes(a)) ||
             (cState && cState.includes(a))
-        );
+          );
+        });
         if (!matchesArea) {
           softPenalty += 15;
           reasons.push(
