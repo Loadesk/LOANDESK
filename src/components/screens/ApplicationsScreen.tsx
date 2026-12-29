@@ -288,54 +288,38 @@ export function ApplicationsScreen({
         </div>
       </div>
 
-      {/* Customer & Loan Application Form matching Image 1, 2, 3 */}
+      {/* Borrower & Loan Details Form matching reference screenshot */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5"
       >
-        {draft.id && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h2 className="text-sm font-bold text-slate-900">
-              Editing application: {draft.applicantName}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h2 className="text-base font-bold text-slate-900">
+              {draft.id
+                ? "Edit Borrower & Loan Details"
+                : "Borrower & Loan Details Form"}
             </h2>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() =>
-                  setSharePayload({
-                    applicantName: draft.applicantName,
-                    mobile: draft.mobile,
-                    loanType: draft.loanType,
-                    lenderName: draft.lenderName,
-                    stage: draft.stage,
-                    applicationDate: draft.applicationDate,
-                    requestedAmount: parseAmountInput(draft.requestedAmountStr),
-                    sanctionedAmount:
-                      parseAmountInput(draft.sanctionedAmountStr) || undefined,
-                    interestRate: Number(draft.interestRateStr) || 0,
-                    tenureMonths: Math.round(Number(draft.tenureMonthsStr) || 0),
-                    notes: draft.notes,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Share via WhatsApp
-              </button>
-              <button
-                type="button"
-                onClick={resetForm}
-                className="text-xs font-semibold text-[#20519a] hover:underline cursor-pointer"
-              >
-                Switch to new record
-              </button>
-            </div>
+            <p className="text-xs text-slate-500">
+              Fields marked * are required · Auto-saved to your private cloud
+              account
+            </p>
           </div>
-        )}
+          {draft.id && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs font-semibold text-[#20519a] hover:underline cursor-pointer shrink-0"
+            >
+              Switch to new record
+            </button>
+          )}
+        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Row 1 */}
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
               Applicant / Entity name *
             </label>
             <input
@@ -346,12 +330,12 @@ export function ApplicationsScreen({
                 setDraft({ ...draft, applicantName: e.target.value })
               }
               placeholder="Full legal name"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
               Mobile number
             </label>
             <input
@@ -359,13 +343,13 @@ export function ApplicationsScreen({
               value={draft.mobile}
               onChange={(e) => setDraft({ ...draft, mobile: e.target.value })}
               placeholder="10-digit mobile"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              PAN (masked or full as authorised)
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              PAN (masked or full)
             </label>
             <input
               type="text"
@@ -374,18 +358,33 @@ export function ApplicationsScreen({
                 setDraft({ ...draft, pan: e.target.value.toUpperCase() })
               }
               placeholder="ABCDE1234F"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono uppercase text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Application date
+            </label>
+            <input
+              type="date"
+              value={draft.applicationDate}
+              onChange={(e) =>
+                setDraft({ ...draft, applicationDate: e.target.value })
+              }
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
+            />
+          </div>
+
+          {/* Row 2 */}
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
               Loan product
             </label>
             <select
               value={draft.loanType}
               onChange={(e) => setDraft({ ...draft, loanType: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             >
               {LOAN_PRODUCTS.map((p) => (
                 <option key={p} value={p}>
@@ -396,7 +395,7 @@ export function ApplicationsScreen({
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
               Borrower constitution
             </label>
             <select
@@ -404,7 +403,7 @@ export function ApplicationsScreen({
               onChange={(e) =>
                 setDraft({ ...draft, constitution: e.target.value })
               }
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             >
               {BORROWER_CONSTITUTIONS.map((c) => (
                 <option key={c} value={c}>
@@ -414,31 +413,29 @@ export function ApplicationsScreen({
             </select>
           </div>
 
-          <AmountInput
-            label="Loan amount (₹)"
-            value={draft.requestedAmountStr}
-            onChange={(v) => setDraft({ ...draft, requestedAmountStr: v })}
-          />
-
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Proposed tenure (months)
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Preferred Lender
             </label>
             <input
-              type="number"
-              min="0"
-              max="600"
-              value={draft.tenureMonthsStr}
+              list="lender-suggestions"
+              value={draft.lenderName}
               onChange={(e) =>
-                setDraft({ ...draft, tenureMonthsStr: e.target.value })
+                setDraft({ ...draft, lenderName: e.target.value })
               }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+              placeholder="Select or type lender"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
+            <datalist id="lender-suggestions">
+              {lenders.map((l) => (
+                <option key={l.id} value={l.name} />
+              ))}
+            </datalist>
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Lead source / relationship manager
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Lead source / RM
             </label>
             <input
               type="text"
@@ -447,27 +444,89 @@ export function ApplicationsScreen({
                 setDraft({ ...draft, leadSource: e.target.value })
               }
               placeholder="Referral / RM name"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
 
+          {/* Row 3 */}
+          <AmountInput
+            compact
+            label="Requested amount (₹)"
+            value={draft.requestedAmountStr}
+            placeholder="e.g. 75,00,000 or 75L"
+            onChange={(v) => setDraft({ ...draft, requestedAmountStr: v })}
+          />
+
+          <AmountInput
+            compact
+            label="Sanctioned amount (₹)"
+            value={draft.sanctionedAmountStr}
+            placeholder="e.g. 75,00,000 or 75L"
+            onChange={(v) => setDraft({ ...draft, sanctionedAmountStr: v })}
+          />
+
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Application date
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Interest rate (% p.a.)
             </label>
             <input
-              type="date"
-              value={draft.applicationDate}
+              type="number"
+              step="0.05"
+              placeholder="e.g. 9.10"
+              value={draft.interestRateStr}
               onChange={(e) =>
-                setDraft({ ...draft, applicationDate: e.target.value })
+                setDraft({ ...draft, interestRateStr: e.target.value })
               }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Application status
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Proposed tenure (months)
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="600"
+              placeholder="e.g. 180"
+              value={draft.tenureMonthsStr}
+              onChange={(e) =>
+                setDraft({ ...draft, tenureMonthsStr: e.target.value })
+              }
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
+            />
+          </div>
+
+          {/* Row 4 */}
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              CIBIL Score
+            </label>
+            <input
+              type="number"
+              min="300"
+              max="900"
+              placeholder="e.g. 768"
+              value={draft.cibilScoreStr}
+              onChange={(e) =>
+                setDraft({ ...draft, cibilScoreStr: e.target.value })
+              }
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
+            />
+          </div>
+
+          <AmountInput
+            compact
+            label="Monthly income (₹)"
+            value={draft.monthlyIncomeStr}
+            placeholder="e.g. 3,85,000"
+            onChange={(v) => setDraft({ ...draft, monthlyIncomeStr: v })}
+          />
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Workflow Stage
             </label>
             <select
               value={draft.stage}
@@ -477,7 +536,7 @@ export function ApplicationsScreen({
                   stage: e.target.value as ApplicationStage,
                 })
               }
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             >
               {STAGES.map((s) => (
                 <option key={s} value={s}>
@@ -486,53 +545,75 @@ export function ApplicationsScreen({
               ))}
             </select>
           </div>
-        </div>
-
-        {/* Underwriting & Lender details */}
-        <div className="border-t border-slate-100 pt-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Target lender
-            </label>
-            <input
-              list="lender-suggestions"
-              value={draft.lenderName}
-              onChange={(e) =>
-                setDraft({ ...draft, lenderName: e.target.value })
-              }
-              placeholder="Select or type lender"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <datalist id="lender-suggestions">
-              {lenders.map((l) => (
-                <option key={l.id} value={l.name} />
-              ))}
-            </datalist>
-          </div>
-
-          <AmountInput
-            label="Sanctioned amount (₹)"
-            value={draft.sanctionedAmountStr}
-            onChange={(v) => setDraft({ ...draft, sanctionedAmountStr: v })}
-          />
 
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Interest rate (% p.a.)
+            <label className="block text-xs font-semibold text-slate-700 whitespace-nowrap truncate">
+              Remarks / Underwriting note
             </label>
             <input
-              type="number"
-              step="0.05"
-              value={draft.interestRateStr}
-              onChange={(e) =>
-                setDraft({ ...draft, interestRateStr: e.target.value })
-              }
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+              type="text"
+              value={draft.notes}
+              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+              placeholder="Valuation & legal verified"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
             />
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-100 space-y-3">
+        {/* Action Bar Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 no-print">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-[#183f7e] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#133264] disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {saving
+                ? "Saving..."
+                : draft.id
+                  ? "Update application"
+                  : "Save application"}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setSharePayload({
+                  applicantName: draft.applicantName.trim() || "Applicant",
+                  mobile: draft.mobile,
+                  loanType: draft.loanType,
+                  lenderName: draft.lenderName,
+                  stage: draft.stage,
+                  applicationDate: draft.applicationDate,
+                  requestedAmount: parseAmountInput(draft.requestedAmountStr),
+                  sanctionedAmount:
+                    parseAmountInput(draft.sanctionedAmountStr) || undefined,
+                  interestRate: Number(draft.interestRateStr) || 0,
+                  tenureMonths: Math.round(Number(draft.tenureMonthsStr) || 0),
+                  notes: draft.notes,
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>WhatsApp Summary</span>
+            </button>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {draft.id ? "Cancel" : "Clear form"}
+            </button>
+          </div>
+
+          <div className="text-xs font-semibold text-emerald-700 font-mono tabular-nums">
+            Checklist attached: {checkedRequiredCount} / {requiredDocs.length}{" "}
+            docs verified
+          </div>
+        </div>
+
+        {/* Required Documents Checklist Table */}
+        <div className="pt-4 border-t border-slate-100 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold text-slate-800">
@@ -620,42 +701,6 @@ export function ApplicationsScreen({
               </tbody>
             </table>
           </div>
-        </div>
-
-        <div className="space-y-1">
-          <label className="block text-xs font-semibold text-slate-700">
-            Notes
-          </label>
-          <textarea
-            rows={2}
-            value={draft.notes}
-            onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-            placeholder="Underwriting remarks or pending conditions"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-
-        <div className="flex items-center justify-end gap-2 no-print">
-          {draft.id && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              Cancel
-            </button>
-          )}
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-[#20519a] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1a4380] disabled:opacity-60 cursor-pointer"
-          >
-            {saving
-              ? "Saving..."
-              : draft.id
-                ? "Update Application"
-                : "Save Application"}
-          </button>
         </div>
       </form>
 

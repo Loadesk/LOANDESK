@@ -506,96 +506,143 @@ export function LenderMatchingScreen({
         </div>
 
         {/* Matching Result */}
-        <div className="space-y-3 pt-2">
-          <h3 className="text-sm font-bold text-slate-900">Matching result</h3>
+        <div className="pt-2">
           {!hasSearched ? (
-            <div className="rounded-lg border border-[#dbe7ff] bg-[#f4f8ff] px-4 py-3 text-sm text-slate-700">
+            <div className="rounded-xl border border-[#dbe7ff] bg-[#f4f8ff] px-4 py-3 text-sm text-slate-700">
               Fill in the customer profile and select Find matching lenders.
             </div>
           ) : lenders.length === 0 ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
               No lenders in the master yet.
             </div>
           ) : (
-            <div className="border border-slate-200 rounded-lg overflow-x-auto">
-              <table className="ld-table">
-                <thead>
-                  <tr>
-                    <th>Lender</th>
-                    <th>Match</th>
-                    <th className="num">Max Eligible</th>
-                    <th className="num">Est. EMI</th>
-                    <th className="num">Proj. FOIR</th>
-                    <th>ROI</th>
-                    <th>LTV</th>
-                    <th>FOIR</th>
-                    <th>Remarks</th>
-                    <th className="no-print">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {matches.map((m) => (
-                    <tr key={m.lender.id}>
-                      <td className="font-semibold text-slate-900">
-                        {m.lender.name}
-                      </td>
-                      <td>
-                        <span
-                          className={`text-xs font-semibold ${
-                            m.status === "Eligible"
-                              ? "text-emerald-700"
-                              : m.status === "Conditional"
-                                ? "text-amber-700"
-                                : "text-red-700"
-                          }`}
-                        >
-                          {m.status}
+            (() => {
+              const eligibleCount = matches.filter(
+                (m) => m.status === "Eligible"
+              ).length;
+              const conditionalCount = matches.filter(
+                (m) => m.status === "Conditional"
+              ).length;
+              const ineligibleCount = matches.filter(
+                (m) => m.status === "Ineligible"
+              ).length;
+
+              return (
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Ranked Lender Matches
+                      </h3>
+                      <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 font-mono tabular-nums">
+                        {eligibleCount} Eligible
+                      </span>
+                      <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 font-mono tabular-nums">
+                        {conditionalCount} Conditional
+                      </span>
+                      {ineligibleCount > 0 && (
+                        <span className="inline-flex items-center rounded-md border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 font-mono tabular-nums">
+                          {ineligibleCount} Ineligible
                         </span>
-                      </td>
-                      <td className="num text-slate-900">
-                        {formatINR(m.eligibleAmount)}
-                      </td>
-                      <td className="num text-slate-700">
-                        {formatINR(m.proposedEmi)}
-                      </td>
-                      <td className="num text-slate-700">
-                        {m.projectedFoir > 0 ? `${m.projectedFoir}%` : "—"}
-                      </td>
-                      <td className="font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                        {m.rateRange}
-                      </td>
-                      <td className="font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                        {m.ltvRange}
-                      </td>
-                      <td className="font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                        {m.foirRange}
-                      </td>
-                      <td className="text-xs text-slate-600">
-                        {m.reasons.join(" · ")}
-                      </td>
-                      <td className="no-print">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onCreateApplicationFromMatch(
-                              m,
-                              requestedAmount || m.eligibleAmount,
-                              cibilScore,
-                              monthlyIncome,
-                              tenureYears || m.lender.maxTenureYears || 20,
-                              loanType
-                            )
-                          }
-                          className="text-xs font-semibold text-[#20519a] hover:underline whitespace-nowrap cursor-pointer"
-                        >
-                          Log file
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      Click &lsquo;Apply&rsquo; to convert any top match into a
+                      Customer Application
+                    </p>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="ld-table">
+                      <thead>
+                        <tr>
+                          <th>Lender</th>
+                          <th>Match</th>
+                          <th>ROI</th>
+                          <th>LTV</th>
+                          <th>FOIR</th>
+                          <th>Remarks / Pass-Fail Reasons</th>
+                          <th className="text-right no-print">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {matches.map((m) => {
+                          const badgeClass =
+                            m.status === "Eligible"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : m.status === "Conditional"
+                                ? "border-amber-200 bg-amber-50 text-amber-700"
+                                : "border-red-200 bg-red-50 text-red-700";
+
+                          return (
+                            <tr key={m.lender.id}>
+                              <td>
+                                <div className="font-semibold text-slate-900">
+                                  {m.lender.name}
+                                </div>
+                                {(m.eligibleAmount > 0 ||
+                                  m.proposedEmi > 0) && (
+                                  <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                    {m.eligibleAmount > 0
+                                      ? `Up to ${formatINR(m.eligibleAmount)}`
+                                      : ""}
+                                    {m.eligibleAmount > 0 && m.proposedEmi > 0
+                                      ? " · "
+                                      : ""}
+                                    {m.proposedEmi > 0
+                                      ? `EMI ${formatINR(m.proposedEmi)}/mo`
+                                      : ""}
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                <span
+                                  className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${badgeClass}`}
+                                >
+                                  {m.status}
+                                </span>
+                              </td>
+                              <td className="font-mono tabular-nums text-xs text-slate-800 whitespace-nowrap">
+                                {m.rateRange}
+                              </td>
+                              <td className="font-mono tabular-nums text-xs text-slate-800 whitespace-nowrap">
+                                {m.ltvRange}
+                              </td>
+                              <td className="font-mono tabular-nums text-xs text-slate-800 whitespace-nowrap">
+                                {m.foirRange}
+                              </td>
+                              <td className="text-xs text-slate-600 leading-relaxed">
+                                {m.reasons.join(" · ")}
+                              </td>
+                              <td className="text-right no-print whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onCreateApplicationFromMatch(
+                                      m,
+                                      requestedAmount || m.eligibleAmount,
+                                      cibilScore,
+                                      monthlyIncome,
+                                      tenureYears ||
+                                        m.lender.maxTenureYears ||
+                                        20,
+                                      loanType
+                                    )
+                                  }
+                                  className="inline-flex items-center justify-center rounded-md border border-[#c7dbfc] bg-[#eef4ff] px-3.5 py-1 text-xs font-semibold text-[#183f7e] hover:bg-[#dfeaff] transition-colors whitespace-nowrap cursor-pointer"
+                                >
+                                  Apply
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()
           )}
         </div>
       </div>

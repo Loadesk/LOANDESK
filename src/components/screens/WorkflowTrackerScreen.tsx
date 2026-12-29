@@ -81,8 +81,12 @@ interface StageVisual {
   barBg: string;
   headerBorder: string;
   text: string;
+  countText: string;
   softBg: string;
   border: string;
+  tileBg: string;
+  tileBorder: string;
+  tileHover: string;
 }
 
 const STAGE_STYLES: Record<ApplicationStage, StageVisual> = {
@@ -90,50 +94,78 @@ const STAGE_STYLES: Record<ApplicationStage, StageVisual> = {
     barBg: "bg-slate-400",
     headerBorder: "border-t-slate-400",
     text: "text-slate-700",
+    countText: "text-slate-900",
     softBg: "bg-slate-100",
-    border: "border-slate-300",
+    border: "border-slate-200",
+    tileBg: "bg-slate-50",
+    tileBorder: "border-slate-200",
+    tileHover: "hover:border-slate-300",
   },
   Intake: {
-    barBg: "bg-sky-500",
-    headerBorder: "border-t-sky-500",
-    text: "text-sky-800",
-    softBg: "bg-sky-50",
-    border: "border-sky-200",
+    barBg: "bg-indigo-500",
+    headerBorder: "border-t-indigo-500",
+    text: "text-indigo-700",
+    countText: "text-indigo-700",
+    softBg: "bg-indigo-50",
+    border: "border-indigo-200",
+    tileBg: "bg-indigo-50/70",
+    tileBorder: "border-indigo-200",
+    tileHover: "hover:border-indigo-300",
   },
   "Docs Pending": {
     barBg: "bg-amber-500",
     headerBorder: "border-t-amber-500",
-    text: "text-amber-800",
+    text: "text-amber-700",
+    countText: "text-amber-700",
     softBg: "bg-amber-50",
     border: "border-amber-200",
+    tileBg: "bg-amber-50",
+    tileBorder: "border-amber-200",
+    tileHover: "hover:border-amber-300",
   },
   "Logged In": {
     barBg: "bg-[#20519a]",
     headerBorder: "border-t-[#20519a]",
     text: "text-[#20519a]",
-    softBg: "bg-[#eef4ff]",
-    border: "border-[#c7dbfc]",
+    countText: "text-[#183f7e]",
+    softBg: "bg-blue-50",
+    border: "border-blue-200",
+    tileBg: "bg-blue-50/80",
+    tileBorder: "border-blue-200",
+    tileHover: "hover:border-blue-300",
   },
   Sanctioned: {
-    barBg: "bg-teal-600",
-    headerBorder: "border-t-teal-600",
-    text: "text-teal-800",
-    softBg: "bg-teal-50",
-    border: "border-teal-200",
+    barBg: "bg-[#183f7e]",
+    headerBorder: "border-t-[#183f7e]",
+    text: "text-[#183f7e]",
+    countText: "text-[#183f7e]",
+    softBg: "bg-blue-50",
+    border: "border-blue-200",
+    tileBg: "bg-blue-50/90",
+    tileBorder: "border-blue-200",
+    tileHover: "hover:border-[#183f7e]/50",
   },
   Disbursed: {
     barBg: "bg-emerald-600",
     headerBorder: "border-t-emerald-600",
-    text: "text-emerald-800",
+    text: "text-emerald-700",
+    countText: "text-emerald-700",
     softBg: "bg-emerald-50",
     border: "border-emerald-200",
+    tileBg: "bg-emerald-50",
+    tileBorder: "border-emerald-200",
+    tileHover: "hover:border-emerald-300",
   },
   Declined: {
     barBg: "bg-red-500",
     headerBorder: "border-t-red-500",
     text: "text-red-700",
+    countText: "text-red-700",
     softBg: "bg-red-50",
     border: "border-red-200",
+    tileBg: "bg-red-50",
+    tileBorder: "border-red-200",
+    tileHover: "hover:border-red-300",
   },
 };
 
@@ -209,7 +241,7 @@ export function WorkflowTrackerScreen({
   isOwner,
   onChangeStage,
 }: WorkflowTrackerScreenProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>("board");
+  const [viewMode, setViewMode] = useState<ViewMode>("queue");
   const [searchQuery, setSearchQuery] = useState("");
   const [productFilter, setProductFilter] = useState("all");
   const [lenderFilter, setLenderFilter] = useState("all");
@@ -571,8 +603,8 @@ export function WorkflowTrackerScreen({
             Workflow Tracker
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track pipeline value, flag stalled files, and advance loan stages
-            from Lead to Disbursed.
+            Move every loan file cleanly from Lead through Disbursed with live
+            WhatsApp updates.
           </p>
         </div>
 
@@ -645,232 +677,120 @@ export function WorkflowTrackerScreen({
         </div>
       )}
 
-      {/* Interactive Stage Funnel Strip */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-semibold text-slate-800">
-            Stage distribution{" "}
-            <span className="font-normal text-slate-500">
-              · Click any stage to focus
-            </span>
+      {/* 7 Large Interactive Stage Counter Tiles */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        {stageStats.map((st) => {
+          const active = focusedStage === st.stage;
+          const style = STAGE_STYLES[st.stage];
+          return (
+            <button
+              key={st.stage}
+              type="button"
+              onClick={() =>
+                setFocusedStage((prev) =>
+                  prev === st.stage ? null : st.stage
+                )
+              }
+              aria-pressed={active}
+              className={`rounded-xl border px-3 py-4 text-center transition-all cursor-pointer ${
+                active
+                  ? "bg-[#183f7e] border-[#183f7e] text-white shadow-sm"
+                  : `${style.tileBg} ${style.tileBorder} ${style.tileHover}`
+              }`}
+            >
+              <div
+                className={`text-3xl leading-none font-bold font-mono tabular-nums ${
+                  active ? "text-white" : style.countText
+                }`}
+              >
+                {st.count}
+              </div>
+              <div
+                className={`mt-2 text-xs font-semibold truncate ${
+                  active ? "text-white/95" : style.text
+                }`}
+              >
+                {st.stage}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filter Toolbar (compact below tiles in board mode; below table in queue mode) */}
+      {viewMode === "board" && (
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search applicant, mobile, lender, source..."
+              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
+            />
           </div>
-          {focusedStage && (
+
+          <select
+            aria-label="Filter by loan product"
+            value={productFilter}
+            onChange={(e) => setProductFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All products</option>
+            {productOptions.map((prod) => (
+              <option key={prod} value={prod}>
+                {prod}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by lender"
+            value={lenderFilter}
+            onChange={(e) => setLenderFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All lenders</option>
+            {hasUnassignedLenders && (
+              <option value="__unassigned__">Unassigned lender</option>
+            )}
+            {lenderOptions.map((lender) => (
+              <option key={lender} value={lender}>
+                {lender}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by attention status"
+            value={attentionFilter}
+            onChange={(e) =>
+              setAttentionFilter(e.target.value as AttentionFilter)
+            }
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All files</option>
+            <option value="active">Active pipeline only</option>
+            <option value="followup">
+              Follow-up ({FOLLOW_UP_THRESHOLD_DAYS}+ days)
+            </option>
+            <option value="unassigned">Missing lender</option>
+            <option value="no_docs">Checklist pending</option>
+          </select>
+
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => setFocusedStage(null)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#20519a] hover:underline cursor-pointer"
+              onClick={clearAllFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>Showing: {focusedStage}</span>
-              <X className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset</span>
             </button>
           )}
         </div>
-
-        {/* Proportional Horizontal Bar */}
-        <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex gap-0.5">
-          {baseFiltered.length === 0 ? (
-            <div className="h-full w-full bg-slate-200/70" />
-          ) : (
-            stageStats.map((st) => {
-              if (st.count === 0) return null;
-              const pct = (st.count / baseFiltered.length) * 100;
-              const isDimmed = focusedStage !== null && focusedStage !== st.stage;
-              return (
-                <button
-                  key={st.stage}
-                  type="button"
-                  title={`${st.stage}: ${st.count} files (${formatINR(
-                    st.totalValue
-                  )})`}
-                  onClick={() =>
-                    setFocusedStage((prev) =>
-                      prev === st.stage ? null : st.stage
-                    )
-                  }
-                  style={{ width: `${pct}%` }}
-                  className={`h-full transition-opacity cursor-pointer ${
-                    STAGE_STYLES[st.stage].barBg
-                  } ${isDimmed ? "opacity-25 hover:opacity-70" : "opacity-100"}`}
-                />
-              );
-            })
-          )}
-        </div>
-
-        {/* Stage Selector Tiles */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-          {stageStats.map((st) => {
-            const active = focusedStage === st.stage;
-            const style = STAGE_STYLES[st.stage];
-            return (
-              <button
-                key={st.stage}
-                type="button"
-                onClick={() =>
-                  setFocusedStage((prev) =>
-                    prev === st.stage ? null : st.stage
-                  )
-                }
-                className={`rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                  active
-                    ? `${style.softBg} ${style.border}`
-                    : "border-slate-200 bg-slate-50/60 hover:bg-slate-100/80"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className={`text-[11px] font-semibold truncate ${
-                      active ? style.text : "text-slate-700"
-                    }`}
-                  >
-                    {st.stage}
-                  </span>
-                  <span className="text-xs font-mono tabular-nums font-bold text-slate-900">
-                    {st.count}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500 truncate">
-                  {formatCompactINR(st.totalValue)}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Velocity Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Conversion rate</div>
-          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-[#20519a]">
-            {metrics.conversionRate !== null
-              ? `${metrics.conversionRate}%`
-              : "—"}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
-            {metrics.convertedCount} of {metrics.totalCount} approved
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() =>
-            setAttentionFilter((prev) =>
-              prev === "followup" ? "all" : "followup"
-            )
-          }
-          className={`text-left rounded-xl p-4 border transition-colors cursor-pointer ${
-            attentionFilter === "followup"
-              ? "bg-amber-50 border-amber-300"
-              : "bg-white border-slate-200 hover:border-amber-300"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
-            <span>Needs follow-up</span>
-            <Clock
-              className={`w-3.5 h-3.5 ${
-                metrics.followUpCount > 0 ? "text-amber-600" : "text-slate-400"
-              }`}
-            />
-          </div>
-          <div
-            className={`mt-1.5 text-xl font-bold font-mono tabular-nums ${
-              metrics.followUpCount > 0 ? "text-amber-700" : "text-slate-900"
-            }`}
-          >
-            {metrics.followUpCount}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {attentionFilter === "followup"
-              ? "Filter active · click to clear"
-              : `No update in ${FOLLOW_UP_THRESHOLD_DAYS}+ days`}
-          </div>
-        </button>
-      </div>
-
-      {/* Filter Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search applicant, mobile, lender, source..."
-            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
-          />
-        </div>
-
-        <select
-          aria-label="Filter by loan product"
-          value={productFilter}
-          onChange={(e) => setProductFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
-        >
-          <option value="all">All products</option>
-          {productOptions.map((prod) => (
-            <option key={prod} value={prod}>
-              {prod}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by lender"
-          value={lenderFilter}
-          onChange={(e) => setLenderFilter(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
-        >
-          <option value="all">All lenders</option>
-          {hasUnassignedLenders && (
-            <option value="__unassigned__">Unassigned lender</option>
-          )}
-          {lenderOptions.map((lender) => (
-            <option key={lender} value={lender}>
-              {lender}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by attention status"
-          value={attentionFilter}
-          onChange={(e) =>
-            setAttentionFilter(e.target.value as AttentionFilter)
-          }
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
-        >
-          <option value="all">All files</option>
-          <option value="active">Active pipeline only</option>
-          <option value="followup">Follow-up ({FOLLOW_UP_THRESHOLD_DAYS}+ days)</option>
-          <option value="unassigned">Missing lender</option>
-          <option value="no_docs">Checklist pending</option>
-        </select>
-
-        {viewMode === "queue" && (
-          <select
-            aria-label="Sort queue"
-            value={sortField}
-            onChange={(e) => setSortField(e.target.value as SortField)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
-          >
-            <option value="aging">Sort: Priority / Aging</option>
-            <option value="amount">Sort: Highest amount</option>
-            <option value="applicant">Sort: Applicant A–Z</option>
-          </select>
-        )}
-
-        {hasActiveFilters && (
-          <button
-            type="button"
-            onClick={clearAllFilters}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Main Content Area: Empty State / Board View / Queue View */}
       {applications.length === 0 ? (
@@ -1173,18 +1093,39 @@ export function WorkflowTrackerScreen({
           </div>
         </div>
       ) : (
-        /* Queue / Aging Table View */
+        /* Queue Table View matching reference screenshot */
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-sm font-bold text-slate-900">
+                Active Pipeline Files · One-Click Stage Updates
+              </h2>
+              {focusedStage && (
+                <button
+                  type="button"
+                  onClick={() => setFocusedStage(null)}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#c7dbfc] bg-[#eef4ff] px-2 py-0.5 text-[11px] font-semibold text-[#183f7e] hover:bg-[#dfeaff] cursor-pointer"
+                >
+                  <span>{focusedStage}</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              Change stage dropdown to update status instantly across Dashboard
+            </p>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="ld-table">
               <thead>
                 <tr>
                   <th>Applicant</th>
-                  <th>Product &amp; Lender</th>
+                  <th>Loan Product &amp; Bank</th>
                   <th className="num">Amount</th>
-                  <th>Aging &amp; Docs</th>
-                  <th>Stage</th>
-                  <th className="text-right no-print">Actions</th>
+                  <th>Current Stage</th>
+                  <th>Move Stage</th>
+                  <th className="text-right no-print">Notify</th>
                 </tr>
               </thead>
               <tbody>
@@ -1199,9 +1140,7 @@ export function WorkflowTrackerScreen({
                   const prevStage = PREV_STAGE_MAP[app.stage];
                   const nextStage = NEXT_STAGE_MAP[app.stage];
                   const isBusy = busyIds.has(app.id);
-                  const isClosed =
-                    app.stage === "Disbursed" || app.stage === "Declined";
-                  const telHref = sanitizeTelHref(app.mobile);
+                  const style = STAGE_STYLES[app.stage];
 
                   return (
                     <tr
@@ -1213,136 +1152,127 @@ export function WorkflowTrackerScreen({
                         <div className="font-semibold text-slate-900">
                           {app.applicantName}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-500 tabular-nums">
-                          {app.mobile || "No mobile"}
-                          {app.leadSource ? ` · ${app.leadSource}` : ""}
-                        </div>
+                        {needsFollowUp && (
+                          <div className="mt-0.5 text-[11px] font-mono tabular-nums text-amber-700 font-medium">
+                            Follow up · {daysSinceUpdate}d
+                          </div>
+                        )}
                       </td>
 
-                      <td>
-                        <div className="text-slate-800">{app.loanType}</div>
-                        <div
-                          className={`text-[11px] ${
+                      <td className="text-slate-700 whitespace-nowrap">
+                        <span>{app.loanType}</span>
+                        <span className="mx-1.5 text-slate-400">·</span>
+                        <span
+                          className={
                             app.lenderName.trim()
-                              ? "text-slate-500"
+                              ? "text-slate-700"
                               : "text-amber-700 font-medium"
-                          }`}
+                          }
                         >
-                          {app.lenderName.trim() || "Unassigned lender"}
-                        </div>
+                          {app.lenderName.trim() || "Unassigned"}
+                        </span>
                       </td>
 
                       <td className="num font-semibold text-slate-900 whitespace-nowrap">
                         {formatINR(value)}
-                        {app.sanctionedAmount > 0 &&
-                          app.requestedAmount > 0 &&
-                          app.sanctionedAmount !== app.requestedAmount && (
-                            <div className="text-[10px] font-normal text-slate-400">
-                              Req {formatCompactINR(app.requestedAmount)}
-                            </div>
-                          )}
                       </td>
 
                       <td className="whitespace-nowrap">
-                        <div
-                          className={`text-xs font-mono tabular-nums ${
-                            needsFollowUp
-                              ? "text-amber-700 font-semibold"
-                              : "text-slate-700"
-                          }`}
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${style.softBg} ${style.border} ${style.text}`}
                         >
-                          {needsFollowUp
-                            ? `Follow up · ${daysSinceUpdate}d`
-                            : formatAgeLabel(daysSinceUpdate, isClosed)}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {app.checklist.length > 0
-                            ? `${app.checklist.length} docs checked`
-                            : "Checklist pending"}
-                        </div>
+                          {app.stage}
+                        </span>
                       </td>
 
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center gap-1.5">
-                          <select
-                            aria-label={`Change stage for ${app.applicantName}`}
-                            disabled={locked || isBusy}
-                            value={app.stage}
-                            onChange={(e) =>
-                              handleMoveStage(
-                                item,
-                                e.target.value as ApplicationStage
-                              )
-                            }
-                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800 disabled:opacity-60"
-                          >
-                            {ALL_STAGES.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                          {isBusy && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#20519a]" />
-                          )}
-                          {locked && (
-                            <Lock
-                              className="w-3.5 h-3.5 text-slate-400"
-                              aria-label="Locked"
-                            />
-                          )}
-                        </div>
+                      <td
+                        className="whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {locked ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                            <Lock className="w-3 h-3" />
+                            Locked
+                          </span>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!prevStage || isBusy}
+                              title={
+                                prevStage
+                                  ? `Move back to ${prevStage}`
+                                  : "Already at first stage"
+                              }
+                              aria-label={
+                                prevStage
+                                  ? `Move ${app.applicantName} back to ${prevStage}`
+                                  : "No previous stage"
+                              }
+                              onClick={() =>
+                                prevStage && handleMoveStage(item, prevStage)
+                              }
+                              className="p-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#183f7e] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <select
+                              aria-label={`Change stage for ${app.applicantName}`}
+                              disabled={isBusy}
+                              value={app.stage}
+                              onChange={(e) =>
+                                handleMoveStage(
+                                  item,
+                                  e.target.value as ApplicationStage
+                                )
+                              }
+                              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-slate-300 focus:border-[#20519a] focus:outline-none disabled:opacity-60 cursor-pointer"
+                            >
+                              {ALL_STAGES.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!nextStage || isBusy}
+                              title={
+                                nextStage
+                                  ? `Advance to ${nextStage}`
+                                  : "Already at final stage"
+                              }
+                              aria-label={
+                                nextStage
+                                  ? `Move ${app.applicantName} forward to ${nextStage}`
+                                  : "No next stage"
+                              }
+                              onClick={() =>
+                                nextStage && handleMoveStage(item, nextStage)
+                              }
+                              className="p-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#183f7e] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#20519a]" />
+                              ) : (
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       <td
                         className="text-right whitespace-nowrap no-print"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center gap-1.5">
-                          {prevStage && !locked && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              title={`Move back to ${prevStage}`}
-                              aria-label={`Move ${app.applicantName} back to ${prevStage}`}
-                              onClick={() => handleMoveStage(item, prevStage)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-                            >
-                              <ArrowLeft className="w-3 h-3" />
-                              <span>{prevStage}</span>
-                            </button>
-                          )}
-                          {nextStage && !locked && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              title={`Advance to ${nextStage}`}
-                              aria-label={`Move ${app.applicantName} forward to ${nextStage}`}
-                              onClick={() => handleMoveStage(item, nextStage)}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#eef4ff] border border-[#d6e4ff] px-2.5 py-1 text-[11px] font-semibold text-[#20519a] hover:bg-[#e0ecff] disabled:opacity-60 cursor-pointer"
-                            >
-                              <span>{nextStage}</span>
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          )}
-                          {telHref && (
-                            <a
-                              href={telHref}
-                              title="Call applicant"
-                              className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-[#20519a]"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setShareApp(app)}
-                            title="Share via WhatsApp"
-                            className="p-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShareApp(app)}
+                          className="inline-flex items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                        >
+                          WhatsApp
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1352,6 +1282,142 @@ export function WorkflowTrackerScreen({
           </div>
         </div>
       )}
+
+      {/* Search & Filter Toolbar (in Queue mode, kept neatly below the main table) */}
+      {viewMode === "queue" && applications.length > 0 && (
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center gap-2.5 no-print">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search applicant, mobile, lender, source..."
+              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#20519a] focus:outline-none focus:ring-2 focus:ring-[#20519a]/15"
+            />
+          </div>
+
+          <select
+            aria-label="Filter by loan product"
+            value={productFilter}
+            onChange={(e) => setProductFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All products</option>
+            {productOptions.map((prod) => (
+              <option key={prod} value={prod}>
+                {prod}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by lender"
+            value={lenderFilter}
+            onChange={(e) => setLenderFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All lenders</option>
+            {hasUnassignedLenders && (
+              <option value="__unassigned__">Unassigned lender</option>
+            )}
+            {lenderOptions.map((lender) => (
+              <option key={lender} value={lender}>
+                {lender}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by attention status"
+            value={attentionFilter}
+            onChange={(e) =>
+              setAttentionFilter(e.target.value as AttentionFilter)
+            }
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="all">All files</option>
+            <option value="active">Active pipeline only</option>
+            <option value="followup">
+              Follow-up ({FOLLOW_UP_THRESHOLD_DAYS}+ days)
+            </option>
+            <option value="unassigned">Missing lender</option>
+            <option value="no_docs">Checklist pending</option>
+          </select>
+
+          <select
+            aria-label="Sort queue"
+            value={sortField}
+            onChange={(e) => setSortField(e.target.value as SortField)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-[#20519a] focus:outline-none"
+          >
+            <option value="aging">Sort: Priority / Aging</option>
+            <option value="amount">Sort: Highest amount</option>
+            <option value="applicant">Sort: Applicant A–Z</option>
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Velocity Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="text-xs text-slate-500">Conversion rate</div>
+          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-[#20519a]">
+            {metrics.conversionRate !== null
+              ? `${metrics.conversionRate}%`
+              : "—"}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
+            {metrics.convertedCount} of {metrics.totalCount} approved
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAttentionFilter((prev) =>
+              prev === "followup" ? "all" : "followup"
+            )
+          }
+          className={`text-left rounded-xl p-4 border transition-colors cursor-pointer ${
+            attentionFilter === "followup"
+              ? "bg-amber-50 border-amber-300"
+              : "bg-white border-slate-200 hover:border-amber-300"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+            <span>Needs follow-up</span>
+            <Clock
+              className={`w-3.5 h-3.5 ${
+                metrics.followUpCount > 0 ? "text-amber-600" : "text-slate-400"
+              }`}
+            />
+          </div>
+          <div
+            className={`mt-1.5 text-xl font-bold font-mono tabular-nums ${
+              metrics.followUpCount > 0 ? "text-amber-700" : "text-slate-900"
+            }`}
+          >
+            {metrics.followUpCount}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">
+            {attentionFilter === "followup"
+              ? "Filter active · click to clear"
+              : `No update in ${FOLLOW_UP_THRESHOLD_DAYS}+ days`}
+          </div>
+        </button>
+      </div>
 
       {/* Case Details & Interactive Stage Stepper Modal */}
       {selectedEnriched && (
