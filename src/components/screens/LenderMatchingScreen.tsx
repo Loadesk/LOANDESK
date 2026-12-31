@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { FileDown } from "lucide-react";
 import { AmountInput } from "../AmountInput";
+import { LoanOfferComparisonModal } from "../LoanOfferComparisonModal";
 import {
   EMPTY_LENDER_DRAFT,
   LenderFormCard,
@@ -91,6 +93,8 @@ export function LenderMatchingScreen({
   const [hasSearched, setHasSearched] = useState(false);
 
   const [lenderDraft, setLenderDraft] = useState<LenderDraft | null>(null);
+  const [selectedOfferIds, setSelectedOfferIds] = useState<string[]>([]);
+  const [showOfferPdf, setShowOfferPdf] = useState(false);
 
   const [masterSearch, setMasterSearch] = useState("");
   const [compareProduct, setCompareProduct] = useState<string>("all");
@@ -146,6 +150,27 @@ export function LenderMatchingScreen({
     parsedProperties,
     lenders,
   ]);
+
+  const selectedOfferMatches = useMemo(() => {
+    if (selectedOfferIds.length === 0) return [];
+    const byId = new Map(matches.map((m) => [m.lender.id, m]));
+    return selectedOfferIds
+      .map((id) => byId.get(id))
+      .filter((m): m is LenderMatchResult => Boolean(m));
+  }, [matches, selectedOfferIds]);
+
+  const toggleOfferSelect = (lenderId: string) => {
+    setSelectedOfferIds((prev) => {
+      if (prev.includes(lenderId)) return prev.filter((id) => id !== lenderId);
+      if (prev.length >= 4) return prev;
+      return [...prev, lenderId];
+    });
+  };
+
+  const handleSelectTopThree = () => {
+    const topIds = matches.slice(0, 3).map((m) => m.lender.id);
+    setSelectedOfferIds(topIds);
+  };
 
   const filteredMasterLenders = useMemo(() => {
     return lenders.filter((l) => {
@@ -554,16 +579,49 @@ export function LenderMatchingScreen({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
-                      Click &lsquo;Apply&rsquo; to convert any top match into a
-                      Customer Application
-                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 no-print">
+                      {matches.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={handleSelectTopThree}
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                        >
+                          Select Top 3
+                        </button>
+                      )}
+                      {selectedOfferMatches.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOfferIds([])}
+                          className="text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer whitespace-nowrap"
+                        >
+                          Clear
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={selectedOfferMatches.length === 0}
+                        onClick={() => setShowOfferPdf(true)}
+                        title="Select 1 to 4 lenders to generate a branded comparison PDF"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#183f7e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#133264] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>
+                          Offer PDF
+                          {selectedOfferMatches.length > 0
+                            ? ` (${selectedOfferMatches.length})`
+                            : ""}
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
                     <table className="ld-table">
                       <thead>
                         <tr>
+                          <th className="w-10 text-center no-print">PDF</th>
                           <th>Lender</th>
                           <th>Match</th>
                           <th>ROI</th>
@@ -575,6 +633,11 @@ export function LenderMatchingScreen({
                       </thead>
                       <tbody>
                         {matches.map((m) => {
+                          const isChecked = selectedOfferIds.includes(
+                            m.lender.id
+                          );
+                          const disableCheck =
+                            !isChecked && selectedOfferIds.length >= 4;
                           const badgeClass =
                             m.status === "Eligible"
                               ? "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -583,7 +646,27 @@ export function LenderMatchingScreen({
                                 : "border-red-200 bg-red-50 text-red-700";
 
                           return (
-                            <tr key={m.lender.id}>
+                            <tr
+                              key={m.lender.id}
+                              className={isChecked ? "bg-[#f6f9ff]" : ""}
+                            >
+                              <td className="text-center no-print">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  disabled={disableCheck}
+                                  onChange={() =>
+                                    toggleOfferSelect(m.lender.id)
+                                  }
+                                  aria-label={`Select ${m.lender.name} for Offer PDF`}
+                                  title={
+                                    disableCheck
+                                      ? "Maximum 4 banks per Offer PDF"
+                                      : "Include in Customer Offer Comparison PDF"
+                                  }
+                                  className="w-4 h-4 accent-[#183f7e] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                                />
+                              </td>
                               <td>
                                 <div className="font-semibold text-slate-900">
                                   {m.lender.name}
@@ -917,6 +1000,20 @@ export function LenderMatchingScreen({
           </table>
         </div>
       </div>
+
+      <LoanOfferComparisonModal
+        open={showOfferPdf}
+        onClose={() => setShowOfferPdf(false)}
+        selectedMatches={selectedOfferMatches}
+        loanType={loanType}
+        employmentType={employmentType}
+        requestedAmount={requestedAmount}
+        tenureMonths={tenureMonths}
+        city={city}
+        stateName={stateName}
+        properties={parsedProperties}
+        checkedDocs={checkedDocs}
+      />
     </div>
   );
 }
