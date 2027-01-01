@@ -5,18 +5,10 @@ import { LoanOfferComparisonModal } from "../LoanOfferComparisonModal";
 import {
   EMPTY_LENDER_DRAFT,
   LenderFormCard,
-  lenderToDraft,
   type LenderDraft,
 } from "../LenderFormCard";
-import {
-  evaluateLenders,
-  formatBandRange,
-  formatLenderFoir,
-  formatLenderLtv,
-  formatLenderRate,
-  formatLenderTenure,
-  formatLenderTicket,
-} from "../../lib/lender-matching";
+import { LendersMasterScreen } from "./LendersMasterScreen";
+import { evaluateLenders } from "../../lib/lender-matching";
 import { GUJARAT_CITIES } from "../../lib/gujarat-cities";
 import { exportToCSV, formatINR, parseAmountInput } from "../../lib/loan-math";
 import {
@@ -96,10 +88,6 @@ export function LenderMatchingScreen({
   const [selectedOfferIds, setSelectedOfferIds] = useState<string[]>([]);
   const [showOfferPdf, setShowOfferPdf] = useState(false);
 
-  const [masterSearch, setMasterSearch] = useState("");
-  const [compareProduct, setCompareProduct] = useState<string>("all");
-  const [comparePropertyType, setComparePropertyType] = useState<string>("all");
-
   const monthlyIncome = parseAmountInput(incomeStr);
   const existingEmi = parseAmountInput(existingEmiStr);
   const requestedAmount = parseAmountInput(requestedStr);
@@ -172,29 +160,6 @@ export function LenderMatchingScreen({
     setSelectedOfferIds(topIds);
   };
 
-  const filteredMasterLenders = useMemo(() => {
-    return lenders.filter((l) => {
-      if (compareProduct !== "all" && !l.loanTypes.includes(compareProduct)) {
-        return false;
-      }
-      if (masterSearch.trim()) {
-        const q = masterSearch.toLowerCase();
-        return (
-          l.name.toLowerCase().includes(q) ||
-          l.loanTypes.some((t) => t.toLowerCase().includes(q)) ||
-          (l.coverageAreas || "").toLowerCase().includes(q) ||
-          l.notes.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [lenders, masterSearch, compareProduct]);
-
-  const activeCompareProduct =
-    compareProduct === "all" ? undefined : compareProduct;
-  const activeCompareProp =
-    comparePropertyType === "all" ? undefined : comparePropertyType;
-
   const toggleDoc = (docName: string) => {
     setCheckedDocs((prev) =>
       prev.includes(docName)
@@ -228,38 +193,6 @@ export function LenderMatchingScreen({
         m.ltvRange,
         m.foirRange,
         m.reasons.join("; "),
-      ])
-    );
-  };
-
-  const handleExportMaster = () => {
-    exportToCSV(
-      "lender-master-comparison.csv",
-      [
-        "Company / Lender",
-        "Product View",
-        "Property Type View",
-        "Loan Amount / Ticket Size",
-        "Tenure",
-        "ROI / Interest Rate",
-        "LTV",
-        "FOIR",
-        "Min CIBIL",
-        "Cities / States",
-        "Loan Programs",
-      ],
-      filteredMasterLenders.map((l) => [
-        l.name,
-        activeCompareProduct || "Default / All",
-        activeCompareProp || "Default / All",
-        formatLenderTicket(l),
-        formatLenderTenure(l),
-        formatLenderRate(l, activeCompareProduct),
-        formatLenderLtv(l, activeCompareProduct, activeCompareProp),
-        formatLenderFoir(l, activeCompareProduct),
-        l.minCibil > 0 ? l.minCibil : "to verify",
-        l.coverageAreas || "to verify",
-        l.loanTypes.length > 0 ? l.loanTypes.join(", ") : "to verify",
       ])
     );
   };
@@ -778,227 +711,18 @@ export function LenderMatchingScreen({
         </div>
       )}
 
-      {/* Section 3: Lender comparison */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {isOwner ? "3. Lender comparison" : "2. Lender comparison"}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Filter by loan product or property type to compare product-specific ROI, LTV, and FOIR rules.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="text"
-            value={masterSearch}
-            onChange={(e) => setMasterSearch(e.target.value)}
-            placeholder="Search lender, city, product, condition"
-            className="w-full sm:w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-
-          <select
-            value={compareProduct}
-            onChange={(e) => setCompareProduct(e.target.value)}
-            aria-label="Filter comparison by loan product"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
-          >
-            <option value="all">All loan products</option>
-            {LOAN_PRODUCTS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={comparePropertyType}
-            onChange={(e) => setComparePropertyType(e.target.value)}
-            aria-label="Filter comparison by property type"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
-          >
-            <option value="all">All property types</option>
-            {PROPERTY_TYPES.map((pt) => (
-              <option key={pt} value={pt}>
-                {pt}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            disabled={filteredMasterLenders.length === 0}
-            onClick={handleExportMaster}
-            className="rounded-lg bg-[#eef4ff] border border-[#d6e4ff] px-4 py-2 text-xs font-semibold text-[#20519a] hover:bg-[#e2ecff] disabled:opacity-50 cursor-pointer"
-          >
-            Export lenders (Excel CSV)
-          </button>
-        </div>
-
-        <div className="border border-slate-200 rounded-lg overflow-x-auto">
-          <table className="ld-table">
-            <thead>
-              <tr>
-                <th>Company / Lender</th>
-                <th>Loan Amount / Ticket Size</th>
-                <th>Tenure</th>
-                <th>ROI / Interest Rate</th>
-                <th>LTV</th>
-                <th>FOIR</th>
-                <th>Loan Programs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredMasterLenders.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-sm text-slate-500 py-5">
-                    No lenders available for this filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredMasterLenders.map((l) => {
-                  const prodPolicyEntries = Object.entries(
-                    l.productPolicies || {}
-                  );
-                  const propLtvEntries = Object.entries(
-                    (activeCompareProduct &&
-                      l.productPolicies?.[activeCompareProduct]?.propertyLtvs) ||
-                      l.propertyLtvs ||
-                      {}
-                  );
-
-                  return (
-                    <tr key={l.id}>
-                      <td>
-                        <div className="font-bold text-slate-900 uppercase">
-                          {l.name}
-                        </div>
-                        <div className="mt-1 text-xs font-semibold text-emerald-700">
-                          {l.active ? "Verified" : "Paused"}
-                        </div>
-                        {l.coverageAreas && (
-                          <div className="mt-0.5 text-[11px] text-slate-500 line-clamp-2 max-w-[240px]">
-                            {l.coverageAreas}
-                          </div>
-                        )}
-                        {isOwner && (
-                          <div className="mt-2 flex items-center gap-2 no-print">
-                            <button
-                              type="button"
-                              onClick={() => setLenderDraft(lenderToDraft(l))}
-                              className="rounded-md bg-[#eef4ff] px-2.5 py-1 text-xs font-medium text-[#20519a] cursor-pointer"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteLender(l.id)}
-                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 cursor-pointer"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                      <td className="font-mono tabular-nums text-slate-800 whitespace-nowrap">
-                        {formatLenderTicket(l)}
-                      </td>
-                      <td className="text-slate-700 whitespace-nowrap">
-                        {formatLenderTenure(l)}
-                      </td>
-                      <td className="font-mono tabular-nums text-slate-700">
-                        <div className="whitespace-nowrap">
-                          {formatLenderRate(l, activeCompareProduct)}
-                        </div>
-                        {!activeCompareProduct && prodPolicyEntries.length > 0 && (
-                          <div className="mt-1 space-y-0.5 text-[11px] font-sans text-slate-500">
-                            {prodPolicyEntries.map(([prod, pol]) =>
-                              pol.minRate > 0 || pol.maxRate > 0 ? (
-                                <div key={prod}>
-                                  {prod}: {formatBandRange(pol.minRate, pol.maxRate)}
-                                </div>
-                              ) : null
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="font-mono tabular-nums text-slate-700">
-                        <div className="whitespace-nowrap">
-                          {formatLenderLtv(
-                            l,
-                            activeCompareProduct,
-                            activeCompareProp
-                          )}
-                        </div>
-                        {!activeCompareProp && propLtvEntries.length > 0 && (
-                          <div className="mt-1 space-y-0.5 text-[11px] font-sans text-slate-500">
-                            {propLtvEntries.map(([propType, pLtv]) => (
-                              <div key={propType}>
-                                {propType}:{" "}
-                                {formatBandRange(pLtv.minLtv, pLtv.maxLtv)}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {!activeCompareProduct &&
-                          !activeCompareProp &&
-                          prodPolicyEntries.length > 0 && (
-                            <div className="mt-1 space-y-0.5 text-[11px] font-sans text-slate-500">
-                              {prodPolicyEntries.map(([prod, pol]) =>
-                                pol.minLtv > 0 || pol.maxLtv > 0 ? (
-                                  <div key={prod}>
-                                    {prod}:{" "}
-                                    {formatBandRange(pol.minLtv, pol.maxLtv)}
-                                  </div>
-                                ) : null
-                              )}
-                            </div>
-                          )}
-                      </td>
-                      <td className="font-mono tabular-nums text-slate-700">
-                        <div className="whitespace-nowrap">
-                          {formatLenderFoir(l, activeCompareProduct)}
-                        </div>
-                        {!activeCompareProduct && prodPolicyEntries.length > 0 && (
-                          <div className="mt-1 space-y-0.5 text-[11px] font-sans text-slate-500">
-                            {prodPolicyEntries.map(([prod, pol]) =>
-                              pol.minFoir > 0 || pol.maxFoir > 0 ? (
-                                <div key={prod}>
-                                  {prod}:{" "}
-                                  {formatBandRange(pol.minFoir, pol.maxFoir)}
-                                </div>
-                              ) : null
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="text-xs text-slate-700 max-w-xs">
-                        <div>
-                          {l.loanTypes.length > 0
-                            ? l.loanTypes.join(", ")
-                            : "to verify"}
-                        </div>
-                        {l.processingFeeNote && (
-                          <div className="mt-1 text-[11px] text-slate-600">
-                            Fee: {l.processingFeeNote}
-                          </div>
-                        )}
-                        {l.notes && (
-                          <div className="mt-1 text-[11px] text-slate-500 line-clamp-2">
-                            {l.notes}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+      {/* Section 3: Lender comparison matching Lender Master layout */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6">
+        <LendersMasterScreen
+          lenders={lenders}
+          isOwner={isOwner}
+          embedded
+          showAddButton={false}
+          title={isOwner ? "3. Lender comparison" : "2. Lender comparison"}
+          subtitle="Filter by loan product, city, or search across all banks and NBFCs. Click any row to view full policy details."
+          onSave={onSaveLender}
+          onDelete={onDeleteLender}
+        />
       </div>
 
       <LoanOfferComparisonModal

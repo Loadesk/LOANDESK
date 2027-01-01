@@ -31,7 +31,7 @@ export function parseAmountInput(raw: string): number {
 }
 
 export function formatINR(amount: number): string {
-  if (!Number.isFinite(amount) || amount === 0) return "₹0";
+  if (!Number.isFinite(amount) || amount === 0) return "-";
   const rounded = Math.round(amount);
   return "₹" + rounded.toLocaleString("en-IN");
 }

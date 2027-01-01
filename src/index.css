@@ -100,6 +100,25 @@
 .ld-table tbody tr:hover {
   background-color: oklch(0.985 0.004 250);
 }
+.ld-table.ld-table-aligned th,
+.ld-table.ld-table-aligned td {
+  padding: 12px 12px;
+  vertical-align: middle;
+}
+.ld-table.ld-table-aligned th.num,
+.ld-table.ld-table-aligned td.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.ld-table.ld-table-aligned th.col-center,
+.ld-table.ld-table-aligned td.col-center {
+  text-align: center;
+}
+.ld-table.ld-table-aligned th.col-right,
+.ld-table.ld-table-aligned td.col-right {
+  text-align: right;
+}
 
 @keyframes ldFadeSlideUp {
   from {
@@ -180,6 +199,128 @@
 }
 .ld-anim-pulse {
   animation: ldSoftPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes ldPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ldModalBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ldModalPanel {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ldDrawerSlideIn {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ldBarGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ld-page-enter {
+  animation: ldPageEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ld-stagger-1 {
+  animation: ldPageEnter 0.34s 0.03s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ld-stagger-2 {
+  animation: ldPageEnter 0.34s 0.07s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ld-stagger-3 {
+  animation: ldPageEnter 0.34s 0.11s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ld-stagger-4 {
+  animation: ldPageEnter 0.34s 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ld-modal-backdrop {
+  animation: ldModalBackdrop 0.18s ease-out both;
+}
+
+.ld-modal-panel {
+  animation: ldModalPanel 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ld-drawer-in {
+  animation: ldDrawerSlideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ld-bar-fill {
+  transform-origin: left center;
+  animation: ldBarGrow 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ld-card-interactive {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ld-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.22);
+  border-color: oklch(0.84 0.025 255);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-anim-up,
+  .ld-anim-up-d1,
+  .ld-anim-up-d2,
+  .ld-anim-up-d3,
+  .ld-anim-card,
+  .ld-anim-orb,
+  .ld-anim-orb-slow,
+  .ld-anim-eq,
+  .ld-anim-pulse,
+  .ld-page-enter,
+  .ld-stagger-1,
+  .ld-stagger-2,
+  .ld-stagger-3,
+  .ld-stagger-4,
+  .ld-modal-backdrop,
+  .ld-modal-panel,
+  .ld-drawer-in,
+  .ld-bar-fill {
+    animation: none !important;
+  }
+  .ld-card-interactive,
+  .ld-card-interactive:hover {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 .ld-studio-font {

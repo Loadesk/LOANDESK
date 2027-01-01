@@ -222,7 +222,7 @@ function sanitizeTelHref(phone: string): string {
 }
 
 function formatCompactINR(amount: number): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "₹0";
+  if (!Number.isFinite(amount) || amount <= 0) return "-";
   const words = amountWords(amount);
   return words ? `₹${words}` : formatINR(amount);
 }
@@ -692,7 +692,7 @@ export function WorkflowTrackerScreen({
                 )
               }
               aria-pressed={active}
-              className={`rounded-xl border px-3 py-4 text-center transition-all cursor-pointer ${
+              className={`rounded-xl border px-3 py-4 text-center transition-all duration-150 hover:-translate-y-0.5 cursor-pointer ${
                 active
                   ? "bg-[#183f7e] border-[#183f7e] text-white shadow-sm"
                   : `${style.tileBg} ${style.tileBorder} ${style.tileHover}`
@@ -703,7 +703,7 @@ export function WorkflowTrackerScreen({
                   active ? "text-white" : style.countText
                 }`}
               >
-                {st.count}
+                {st.count > 0 ? st.count : "-"}
               </div>
               <div
                 className={`mt-2 text-xs font-semibold truncate ${
@@ -870,7 +870,7 @@ export function WorkflowTrackerScreen({
                           {stage}
                         </h2>
                         <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-500">
-                          {colItems.length}
+                          {colItems.length > 0 ? colItems.length : "-"}
                         </span>
                       </div>
                     </div>
@@ -1371,15 +1371,17 @@ export function WorkflowTrackerScreen({
 
       {/* Velocity Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <div className="text-xs text-slate-500">Conversion rate</div>
           <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-[#20519a]">
             {metrics.conversionRate !== null
               ? `${metrics.conversionRate}%`
-              : "—"}
+              : "-"}
           </div>
           <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
-            {metrics.convertedCount} of {metrics.totalCount} approved
+            {metrics.totalCount > 0
+              ? `${metrics.convertedCount} of ${metrics.totalCount} approved`
+              : "-"}
           </div>
         </div>
 
@@ -1409,7 +1411,7 @@ export function WorkflowTrackerScreen({
               metrics.followUpCount > 0 ? "text-amber-700" : "text-slate-900"
             }`}
           >
-            {metrics.followUpCount}
+            {metrics.followUpCount > 0 ? metrics.followUpCount : "-"}
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
             {attentionFilter === "followup"
@@ -1422,7 +1424,7 @@ export function WorkflowTrackerScreen({
       {/* Case Details & Interactive Stage Stepper Modal */}
       {selectedEnriched && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px] no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[1px] no-print ld-modal-backdrop"
           onClick={() => setSelectedAppId(null)}
           role="dialog"
           aria-modal="true"
@@ -1430,7 +1432,7 @@ export function WorkflowTrackerScreen({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-5"
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 sm:p-6 space-y-5 ld-modal-panel"
           >
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-200">

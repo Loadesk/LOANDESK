@@ -1208,7 +1208,9 @@ export function FoirBackWorking({
                               <span>
                                 Debt/Asset:{" "}
                                 <strong className="font-mono tabular-nums text-slate-900">
-                                  {(computed?.debtToAssetPct ?? 0).toFixed(1)}%
+                                  {(computed?.debtToAssetPct ?? 0) > 0
+                                    ? `${(computed?.debtToAssetPct ?? 0).toFixed(1)}%`
+                                    : "-"}
                                 </strong>
                               </span>
                               <span>

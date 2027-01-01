@@ -505,10 +505,10 @@ export function OwnerDashboardScreen({
 
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <p className="text-xs text-slate-500">Signed-up users</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-            {realUsers.length}
+            {realUsers.length > 0 ? realUsers.length : "-"}
           </p>
           {demoUsers.length > 0 && (
             <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
@@ -516,32 +516,34 @@ export function OwnerDashboardScreen({
             </p>
           )}
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <p className="text-xs text-slate-500">Active paid plans</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700">
-            {activePaidCount}
+            {activePaidCount > 0 ? activePaidCount : "-"}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <p className="text-xs text-slate-500">Pending requests</p>
           <p
             className={`mt-1.5 text-2xl font-bold font-mono tabular-nums ${
               pendingRequestsCount > 0 ? "text-amber-700" : "text-slate-900"
             }`}
           >
-            {pendingRequestsCount}
+            {pendingRequestsCount > 0 ? pendingRequestsCount : "-"}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <p className="text-xs text-slate-500">Est. MRR</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-[#20519a]">
-            ₹{mrrInr.toLocaleString("en-IN")}
+            {mrrInr > 0 ? `₹${mrrInr.toLocaleString("en-IN")}` : "-"}
           </p>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 ld-card-interactive">
           <p className="text-xs text-slate-500">Approved revenue</p>
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-            ₹{collectedRevenueInr.toLocaleString("en-IN")}
+            {collectedRevenueInr > 0
+              ? `₹${collectedRevenueInr.toLocaleString("en-IN")}`
+              : "-"}
           </p>
           {(pendingApprovalCount > 0 || blockedCount > 0) && (
             <p className="text-[11px] mt-0.5 space-x-2">

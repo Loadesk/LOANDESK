@@ -112,24 +112,32 @@ interface NavItem {
   id: NavTabId;
   label: string;
   icon: typeof LayoutGrid;
+  group: "Overview" | "Loan Operations" | "Calculators & Reports" | "Network & Account";
   ownerOnly?: boolean;
 }
 
+const NAV_GROUPS: NavItem["group"][] = [
+  "Overview",
+  "Loan Operations",
+  "Calculators & Reports",
+  "Network & Account",
+];
+
 const NAV_ITEMS: NavItem[] = [
-  { id: "owner", label: "Owner dashboard", icon: Crown, ownerOnly: true },
-  { id: "dashboard", label: "Dashboard", icon: LayoutGrid },
-  { id: "applications", label: "Customer & Application", icon: Plus },
-  { id: "matching", label: "Lender Matching", icon: Star },
-  { id: "emi", label: "EMI Calculation", icon: IndianRupee },
-  { id: "eligibility", label: "Eligibility & Ratios", icon: Check },
-  { id: "checklist", label: "Document Checklist", icon: ListChecks },
-  { id: "appraisal", label: "Cashflow & Payout", icon: FileSpreadsheet },
-  { id: "workflow", label: "Workflow Tracker", icon: Clock },
-  { id: "loan-report", label: "Loan Report", icon: FileText },
-  { id: "lenders", label: "Lender Master", icon: Building2 },
-  { id: "bank-rms", label: "Bank RM Directory", icon: PhoneCall },
-  { id: "subscription", label: "Subscription & Billing", icon: CreditCard },
-  { id: "data", label: "Data & Export", icon: Settings },
+  { id: "owner", label: "Owner dashboard", icon: Crown, group: "Overview", ownerOnly: true },
+  { id: "dashboard", label: "Dashboard", icon: LayoutGrid, group: "Overview" },
+  { id: "applications", label: "Customer & Application", icon: Plus, group: "Loan Operations" },
+  { id: "matching", label: "Lender Matching", icon: Star, group: "Loan Operations" },
+  { id: "workflow", label: "Workflow Tracker", icon: Clock, group: "Loan Operations" },
+  { id: "checklist", label: "Document Checklist", icon: ListChecks, group: "Loan Operations" },
+  { id: "emi", label: "EMI Calculation", icon: IndianRupee, group: "Calculators & Reports" },
+  { id: "eligibility", label: "Eligibility & Ratios", icon: Check, group: "Calculators & Reports" },
+  { id: "appraisal", label: "Cashflow & Payout", icon: FileSpreadsheet, group: "Calculators & Reports" },
+  { id: "loan-report", label: "Loan Report", icon: FileText, group: "Calculators & Reports" },
+  { id: "lenders", label: "Lender Master", icon: Building2, group: "Network & Account" },
+  { id: "bank-rms", label: "Bank RM Directory", icon: PhoneCall, group: "Network & Account" },
+  { id: "subscription", label: "Subscription & Billing", icon: CreditCard, group: "Network & Account" },
+  { id: "data", label: "Data & Export", icon: Settings, group: "Network & Account" },
 ];
 
 function LoanDeskWorkspace() {
@@ -588,38 +596,55 @@ function LoanDeskWorkspace() {
     const visible = NAV_ITEMS.filter((item) => !item.ownerOnly || isOwner);
 
     return (
-      <div className="space-y-1">
-        {visible.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          const isLocked =
-            !isOwner &&
-            subLoaded &&
-            !subAccess.hasAccess &&
-            item.id !== "subscription" &&
-            item.id !== "data";
+      <nav className="space-y-4" aria-label="Primary navigation">
+        {NAV_GROUPS.map((group) => {
+          const groupItems = visible.filter((item) => item.group === group);
+          if (groupItems.length === 0) return null;
           return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(item.id);
-                onSelect?.();
-              }}
-              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                isActive
-                  ? "bg-[#edf3ff] text-[#20519a] font-semibold"
-                  : isLocked
-                    ? "text-slate-400 hover:bg-slate-50 hover:text-slate-600"
-                    : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </button>
+            <div key={group} className="space-y-1">
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                {group}
+              </div>
+              {groupItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                const isLocked =
+                  !isOwner &&
+                  subLoaded &&
+                  !subAccess.hasAccess &&
+                  item.id !== "subscription" &&
+                  item.id !== "data";
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      onSelect?.();
+                    }}
+                    className={`group w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? "bg-[#edf3ff] text-[#183f7e] font-semibold shadow-[inset_0_0_0_1px_rgba(32,81,154,0.14)]"
+                        : isLocked
+                          ? "text-slate-400 hover:bg-slate-50 hover:text-slate-600"
+                          : "text-slate-700 hover:bg-slate-100/80 hover:text-slate-900"
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                        isActive
+                          ? "text-[#20519a]"
+                          : "text-slate-500 group-hover:text-slate-800 group-hover:scale-105"
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           );
         })}
-      </div>
+      </nav>
     );
   };
 
@@ -699,24 +724,24 @@ function LoanDeskWorkspace() {
       {/* Body: Left White Sidebar + Main Content */}
       <div className="flex-1 flex min-h-0">
         {!wideView && (
-          <aside className="hidden lg:block w-60 shrink-0 bg-white border-r border-slate-200 p-3 no-print">
-            {renderNavList()}
+          <aside className="hidden lg:block w-60 shrink-0 bg-white border-r border-slate-200 px-3 py-4 no-print">
+            <div className="sticky top-20">{renderNavList()}</div>
           </aside>
         )}
 
         {mobileMenuOpen && (
           <div className={`fixed inset-0 z-50 flex ${wideView ? "" : "lg:hidden"}`}>
             <div
-              className="fixed inset-0 bg-slate-900/40"
+              className="fixed inset-0 bg-slate-900/40 ld-modal-backdrop"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative w-64 max-w-full bg-white h-full border-r border-slate-200 flex flex-col z-10 p-3">
+            <aside className="relative w-64 max-w-full bg-white h-full border-r border-slate-200 flex flex-col z-10 p-3 ld-drawer-in">
               <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-slate-200">
                 <span className="font-bold text-slate-900">Loan Desk</span>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="p-1.5 text-slate-600 cursor-pointer"
+                  className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                   aria-label="Close navigation"
                 >
                   <X className="w-4 h-4" />
@@ -777,7 +802,7 @@ function LoanDeskWorkspace() {
               onOpenBackup={() => setActiveTab("data")}
             />
           ) : (
-            <>
+            <div key={activeTab} className="ld-page-enter">
               {activeTab === "owner" && isOwner && (
                 <OwnerDashboardScreen
                   users={ownerUsers}
@@ -836,7 +861,13 @@ function LoanDeskWorkspace() {
               )}
 
               {activeTab === "dashboard" && (
-                <DashboardScreen applications={applications} />
+                <DashboardScreen
+                  applications={applications}
+                  lenders={lenders}
+                  bankRms={bankRms}
+                  cashflows={cashflows}
+                  onNavigate={setActiveTab}
+                />
               )}
 
               {activeTab === "applications" && (
@@ -993,7 +1024,7 @@ function LoanDeskWorkspace() {
                   onImportBackup={handleImportBackup}
                 />
               )}
-            </>
+            </div>
           )}
         </main>
       </div>

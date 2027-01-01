@@ -550,7 +550,9 @@ export function EligibilityAndRatiosScreen() {
                 <div>
                   <p className="text-xs text-slate-500">Current FOIR</p>
                   <p className="mt-1 text-base font-bold font-mono tabular-nums text-slate-900">
-                    {elig.currentFoirPct.toFixed(1)}%
+                    {elig.currentFoirPct > 0
+                      ? `${elig.currentFoirPct.toFixed(1)}%`
+                      : "-"}
                   </p>
                 </div>
               </div>
@@ -731,7 +733,7 @@ export function EligibilityAndRatiosScreen() {
               <div>
                 <p className="text-xs text-slate-500">Months Saved</p>
                 <p className="mt-1.5 text-3xl font-bold font-mono tabular-nums text-slate-900">
-                  {pp.monthsSaved} mos
+                  {pp.monthsSaved > 0 ? `${pp.monthsSaved} mos` : "-"}
                 </p>
               </div>
             </div>
@@ -791,7 +793,7 @@ export function EligibilityAndRatiosScreen() {
                 <p className="mt-1.5 text-3xl font-bold font-mono tabular-nums text-[#20519a]">
                   {apr.effectiveApr > 0
                     ? `${apr.effectiveApr.toFixed(2)}%`
-                    : "0.00%"}
+                    : "-"}
                 </p>
               </div>
               <div>
