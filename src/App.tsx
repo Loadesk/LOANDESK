@@ -68,7 +68,7 @@ import {
 import { AuthGate } from "./components/AuthGate";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { LandingPage } from "./components/LandingPage";
-import heroWorkspaceImg from "./assets/images/loandesk_hero_workspace_1797854268693.jpg";
+import heroWorkspaceImg from "./assets/images/loandesk_dashboard_sample_1798901467632.jpg";
 import { DashboardScreen } from "./components/screens/DashboardScreen";
 import {
   EligibilityAndRatiosScreen,

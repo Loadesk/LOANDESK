@@ -1174,45 +1174,43 @@ export function LenderMatchingScreen({
         </div>
       </div>
 
-      {/* Section 2: Lender master (owner only) */}
-      {isOwner && (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 no-print">
-          <div className="space-y-1">
-            <h2 className="text-base font-bold text-slate-900">
-              2. Lender master (owner only)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Only your owner account can add, edit or delete lenders. Every user sees this list and matches customers against it.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setLenderDraft((prev) =>
-                  prev && !prev.id ? null : { ...EMPTY_LENDER_DRAFT }
-                )
-              }
-              className="rounded-lg bg-[#eef4ff] border border-[#d6e4ff] px-4 py-2 text-xs font-semibold text-[#20519a] hover:bg-[#e2ecff] cursor-pointer"
-            >
-              Add lender
-            </button>
-          </div>
-
-          {lenderDraft && (
-            <LenderFormCard
-              draft={lenderDraft}
-              onChange={setLenderDraft}
-              onSubmit={async (data, existingId) => {
-                await onSaveLender(data, existingId);
-                setLenderDraft(null);
-              }}
-              onCancel={() => setLenderDraft(null)}
-            />
-          )}
+      {/* Section 2: Lender master (shared add/edit access; delete owner only) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 no-print">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-slate-900">
+            2. Lender master
+          </h2>
+          <p className="text-xs text-slate-500">
+            Every active user can add or edit shared banks and NBFCs. Only the owner account can delete lenders.
+          </p>
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setLenderDraft((prev) =>
+                prev && !prev.id ? null : { ...EMPTY_LENDER_DRAFT }
+              )
+            }
+            className="rounded-lg bg-[#eef4ff] border border-[#d6e4ff] px-4 py-2 text-xs font-semibold text-[#20519a] hover:bg-[#e2ecff] cursor-pointer"
+          >
+            Add lender
+          </button>
+        </div>
+
+        {lenderDraft && (
+          <LenderFormCard
+            draft={lenderDraft}
+            onChange={setLenderDraft}
+            onSubmit={async (data, existingId) => {
+              await onSaveLender(data, existingId);
+              setLenderDraft(null);
+            }}
+            onCancel={() => setLenderDraft(null)}
+          />
+        )}
+      </div>
 
       {/* Section 3: Lender comparison matching Lender Master layout */}
       <div className="bg-white border border-slate-200 rounded-xl p-6">
@@ -1221,8 +1219,8 @@ export function LenderMatchingScreen({
           isOwner={isOwner}
           embedded
           showAddButton={false}
-          title={isOwner ? "3. Lender comparison" : "2. Lender comparison"}
-          subtitle="Filter by loan product, city, or search across all banks and NBFCs. Click any row to view full policy details."
+          title="3. Lender comparison"
+          subtitle="Filter by loan product, city, or search across all banks and NBFCs. Click any row to view full policy details, or use Edit to update rules."
           onSave={onSaveLender}
           onDelete={onDeleteLender}
         />

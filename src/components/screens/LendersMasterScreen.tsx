@@ -254,7 +254,7 @@ export function LendersMasterScreen({
   };
 
   const handleToggleActive = async (l: Lender) => {
-    if (!isOwner || busyId) return;
+    if (busyId) return;
     setActionError("");
     setBusyId(l.id);
     try {
@@ -339,7 +339,7 @@ export function LendersMasterScreen({
     );
   };
 
-  const totalColumns = isOwner ? 11 : 10;
+  const totalColumns = 11;
 
   return (
     <div className="space-y-5">
@@ -359,7 +359,7 @@ export function LendersMasterScreen({
             {subtitle ||
               (isOwner
                 ? "Manage bank & NBFC eligibility rules, Gujarat city coverage, and product-wise policies."
-                : "Shared lender policy matrix maintained by the prime owner.")}
+                : "Shared bank & NBFC policy matrix. You can add or edit lenders; deletion is owner-only.")}
           </p>
         </div>
 
@@ -394,7 +394,7 @@ export function LendersMasterScreen({
             <span>Export CSV</span>
           </button>
 
-          {isOwner && showAddButton && (
+          {showAddButton && (
             <button
               type="button"
               onClick={() => setDraft({ ...EMPTY_LENDER_DRAFT })}
@@ -425,7 +425,7 @@ export function LendersMasterScreen({
       )}
 
       {/* Add / Edit Form */}
-      {isOwner && draft && (
+      {draft && (
         <div className="ld-page-enter">
           <LenderFormCard
             draft={draft}
@@ -555,9 +555,7 @@ export function LendersMasterScreen({
             </p>
             <p className="text-xs text-slate-500">
               {lenders.length === 0
-                ? isOwner
-                  ? "Click Add lender to create your first bank or NBFC policy."
-                  : "Once the owner adds lenders, they will appear here."
+                ? "Click Add lender to create your first bank or NBFC policy."
                 : "Try adjusting your search, city, product, or status filters."}
             </p>
             {hasActiveFilters && (
@@ -586,9 +584,7 @@ export function LendersMasterScreen({
                   <th className="num w-20">CIBIL</th>
                   <th className="min-w-[155px]">Programs</th>
                   <th className="w-24 col-center">Status</th>
-                  {isOwner && (
-                    <th className="col-right w-40 no-print">Actions</th>
-                  )}
+                  <th className="col-right w-40 no-print">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -686,88 +682,74 @@ export function LendersMasterScreen({
 
                         <td
                           className="col-center whitespace-nowrap"
-                          onClick={(e) => {
-                            if (isOwner) e.stopPropagation();
-                          }}
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          {isOwner ? (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleActive(l)}
-                              title={`Click to mark as ${l.active ? "Paused" : "Verified"}`}
-                              className={`inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                                l.active
-                                  ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                                  : "bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100"
-                              }`}
-                            >
-                              {l.active ? "Verified" : "Paused"}
-                            </button>
-                          ) : (
-                            <span
-                              className={`inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
-                                l.active
-                                  ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                                  : "bg-amber-50 border-amber-200 text-amber-700"
-                              }`}
-                            >
-                              {l.active ? "Verified" : "Paused"}
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleActive(l)}
+                            title={`Click to mark as ${l.active ? "Paused" : "Verified"}`}
+                            className={`inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                              l.active
+                                ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                                : "bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100"
+                            }`}
+                          >
+                            {l.active ? "Verified" : "Paused"}
+                          </button>
                         </td>
 
-                        {isOwner && (
-                          <td
-                            className="col-right whitespace-nowrap no-print"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {isConfirmingDelete ? (
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void handleConfirmDelete(l.id)}
-                                  className="rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
-                                >
-                                  Delete
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDraft(lenderToDraft(l));
-                                    window.scrollTo({
-                                      top: 0,
-                                      behavior: "smooth",
-                                    });
-                                  }}
-                                  aria-label={`Edit ${l.name}`}
-                                  title="Edit lender"
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#c7dbfc] bg-[#eef4ff] px-2.5 py-1 text-[11px] font-semibold text-[#183f7e] hover:bg-[#dfeaff] cursor-pointer"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDuplicate(l)}
-                                  aria-label={`Duplicate ${l.name}`}
-                                  title="Duplicate lender rules"
-                                  className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
+                        <td
+                          className="col-right whitespace-nowrap no-print"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {isOwner && isConfirmingDelete ? (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleConfirmDelete(l.id)}
+                                className="rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDraft(lenderToDraft(l));
+                                  window.scrollTo({
+                                    top: 0,
+                                    behavior: "smooth",
+                                  });
+                                }}
+                                aria-label={`Edit ${l.name}`}
+                                title="Edit lender"
+                                className="inline-flex items-center gap-1 rounded-md border border-[#c7dbfc] bg-[#eef4ff] px-2.5 py-1 text-[11px] font-semibold text-[#183f7e] hover:bg-[#dfeaff] cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDuplicate(l)}
+                                aria-label={`Duplicate ${l.name}`}
+                                title="Duplicate lender rules"
+                                className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              {isOwner && (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteId(l.id)}
@@ -777,10 +759,10 @@ export function LendersMasterScreen({
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </div>
-                            )}
-                          </td>
-                        )}
+                              )}
+                            </div>
+                          )}
+                        </td>
                       </tr>
 
                       {/* Expanded Policy Breakdown Row */}

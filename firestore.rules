@@ -449,17 +449,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Shared Lender Master (read by active signed-in users, written only by prime owner)
+    // Shared Lender Master (read, add, and edit by active verified users; delete only by prime owner)
     match /lenders/{lenderId} {
       allow get: if isValidId(lenderId) && isActiveUser();
       allow list: if isActiveUser();
       allow create: if isValidId(lenderId)
-        && isAdmin()
+        && isVerified()
         && isValidLender(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveUser());
       allow update: if isValidId(lenderId)
-        && isAdmin()
+        && isVerified()
         && isValidLender(incoming())
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
@@ -469,7 +470,8 @@ service cloud.firestore {
           'minTenureMonths', 'maxTenureMonths', 'maxTenureYears', 'coverageAreas',
           'employmentTypes', 'minVintageMonths', 'processingFeeNote', 'notes',
           'productPolicies', 'propertyLtvs', 'active', 'createdAt', 'updatedAt'
-        ]);
+        ])
+        && (isAdmin() || isActiveUser());
       allow delete: if isValidId(lenderId) && isAdmin();
     }
 
