@@ -1,393 +1,363 @@
-# Lender Matching Engine — Complete Specification, Rules & Test Cases
+# Smart Lender Matching Engine — Revised Logic & Specification
 
-> **Scope note:** This document describes the **exact current implementation** in the Loan Desk codebase (`src/lib/lender-matching.ts`, `src/lib/loan-math.ts`, and `src/components/screens/LenderMatchingScreen.tsx`). No code or functionality has been changed.
-
----
-
-## 1. Source Files & Entry Points
-
-| Layer | File | Responsibility |
-| --- | --- | --- |
-| Matching engine | `src/lib/lender-matching.ts` | Policy resolution (`resolveEffectivePolicy`), lender evaluation (`evaluateLenders`), formatting helpers |
-| Financial math | `src/lib/loan-math.ts` | `calculateEMI`, `calculateEligibility`, `parseAmountInput`, `formatINR`, `exportToCSV` |
-| UI screen | `src/components/screens/LenderMatchingScreen.tsx` | Customer input form, matching results table, CSV export, `Log file` handoff, Lender comparison table |
-| Types | `src/types/loandesk.ts` | `Lender`, `ProductPolicyOverride`, `PropertyLtvOverride`, `MatchCandidateProfile`, `LenderMatchResult` |
+**Status:** Implemented in codebase (revised specification matching exact live logic)  
+**Source of Truth:**
+- `/src/types/loandesk.ts` — domain types, `MatchStatus`, `CriterionOutcome`, `PolicyVerificationState`, `ProductPolicyOverride`, `MatchCandidateProfile`, `LenderMatchResult`
+- `/src/lib/lender-matching.ts` — `SECURED_PROPERTY_PRODUCTS`, `resolveEffectivePolicy`, `evaluateDocumentReadiness`, `evaluateLenders`, formatters
+- `/src/components/screens/LenderMatchingScreen.tsx` — input validation controls, 4-status filter chips, ranked table, expandable audit breakdown, 23-column CSV export
+- `/src/components/LoanOfferComparisonModal.tsx` — offer comparison modal default highlight aligned to the 4-status vocabulary
+- `/src/lib/loan-math.ts` — `calculateEligibility`, `calculateEMI`, `formatINR`, `exportToCSV`
+- `/src/lib/gujarat-cities.ts` — `GUJARAT_CITIES`, `isGujaratCity`
 
 ---
 
-## 2. Customer Inputs & How Each One Enters the Engine
+## 1. Summary of All 14 Fixes (Review Item → Resolution)
 
-When the user clicks **Find matching lenders**, `LenderMatchingScreen` builds a `MatchCandidateProfile` object and passes it to `evaluateLenders(profile, lenders)`.
+| # | Review Issue | Revised Implementation |
+|---|---|---|
+| 01 | Customer documents disconnected from matching | All 13 `CUSTOMER_DOCS` checkboxes are passed via `documentsHeld` into `evaluateLenders`. `evaluateDocumentReadiness` maps mandatory and conditional docs by loan product and borrower profile separately from credit eligibility. |
+| 02 | Missing customer data could produce `Eligible` | Added explicit `*Provided` flags (`monthlyIncomeProvided`, `requestedAmountProvided`, `tenureProvided`, `cibilProvided`, `vintageProvided`) and `existingEmiConfirmed` (UI checkbox: *"No existing EMIs (explicitly confirm ₹0)"*). Missing mandatory fields produce `Insufficient Data` and list `missingInputs[]`. |
+| 03 | LTV shortfall mixed with FOIR shortfall | Separated `incomeEligibleAmount`, `ltvEligibleAmount`, `ticketEligibleAmount`, and `tenureEligibleMonths`. FOIR shortfall compares strictly against `incomeEligibleAmount`; LTV excess compares strictly against `ltvEligibleAmount` (`Conditional`, code `LTV_CAP_EXCEEDED`, never a FOIR failure). |
+| 04 | Ranking could place `Ineligible` above `Conditional` | Enforced strict status-first sort: `Basic Match (4)` → `Conditional (3)` → `Insufficient Data (2)` → `Not Matched (1)`. Numeric `score` only breaks ties inside the same status band. |
+| 05 | Missing lender policy silently assumed | Added `PolicyVerificationState` (`Verified` / `Indicative` / `Not Configured` / `To Verify`). Missing ROI, FOIR, LTV, product list, CIBIL norm, employment types, or coverage area are tracked in `checks[]`, `toVerifyItems[]`, and `assumptions[]`. Indicative calculations (`10.5%` ROI, `60%` FOIR) are explicitly labeled as assumptions and trigger `Insufficient Data`. |
+| 06 | Incomplete product-wise overrides | Extended `ProductPolicyOverride` with optional `minCibil`, `minMonthlyIncome`, `minLoanAmount`, `maxLoanAmount`, `minTenureMonths`, `maxTenureMonths`, `minVintageMonths`, and `employmentTypes`. Coverage area remains lender-level; property-level overrides apply to LTV. |
+| 07 | Substring location matching false positives | Replaced bidirectional `.includes()` with `normalizeLocationToken` exact matching. `"pan india"` / `"all india"` are handled explicitly; `"gujarat"` / `"all gujarat"` match normalized state `"gujarat"` or `isGujaratCity(city)`. Unmatched locations become `To Verify` (`Conditional`). |
+| 08 | Multi-property LTV display mismatched calculation | Added `propertyBreakdowns: PropertyLtvBreakdown[]` storing per-property type, value, `minLtv`, `maxLtv`, `capAmount`, `source`, and `state`. Multi-property rows display combined text (e.g., `Residential 75% + Commercial 60%`) and the expandable audit panel shows the property-wise table. |
+| 09 | Vintage supported by engine but inactive in UI | Added dynamic vintage input (`Employment vintage (months)` for Salaried, `Business / practice vintage (months)` otherwise) with `vintageProvided` flag. Evaluated whenever a lender configures `minVintageMonths > 0`. |
+| 10 | Inconsistent tenure normalization | Normalized `maxTenureMonths` in one place inside `resolveEffectivePolicy`: `prodPolicy.maxTenureMonths` → `lender.maxTenureMonths` → `lender.maxTenureYears * 12` → `0` (not configured). The same normalized value drives calculation, capping, remarks, and display. Blank tenure is never replaced with lender max. |
+| 11 | Ambiguous `minLtv` semantics | Explicitly defined as **indicative / display-only floor**. `maxLtv` is the enforced collateral cap. When `maxLtv` is set and `minLtv > 0`, the LTV pass check notes `Floor X% display-only`. When only `minLtv > 0` (no `maxLtv`), `ltvState` is `"Indicative"`. |
+| 12 | Default positive remark overstated skipped checks | Remarks are generated exclusively from individual `checks[]`. `Basic Match` lists the exact passed criterion names (`All evaluated checks passed (...)`); skipped, unconfigured, or unverified checks never appear as passed. |
+| 13 | Status vocabulary mismatch | Standardized across engine, UI badges, clickable filter chips, expandable breakdown, comparison modal (`LoanOfferComparisonModal.tsx`), and CSV export: `Basic Match`, `Conditional`, `Insufficient Data`, `Not Matched`. |
+| 14 | Combined caps and EMI basis hard to interpret | Engine and UI expose `incomeEligibleAmount`, `ltvEligibleAmount`, `ticketEligibleAmount`, `tenureEligibleMonths`, `eligibleAmount`, `limitingFactor`, `availableEmi`, `proposedEmi`, `proposedEmiBasis` (`"Requested Amount"` / `"Indicative Eligible Amount"` / `"Not Assessed"`), and `projectedFoir`. |
 
-| UI Field | Internal Field | Default When Blank | Used in `evaluateLenders`? |
-| --- | --- | --- | --- |
-| Loan product | `loanType` | `"Personal Loan"` | **Yes** — product check + product policy override lookup |
-| Customer profile | `employmentType` | `"Salaried"` | **Yes** — borrower profile eligibility check (with legacy alias mapping) |
-| Loan required (₹) | `requestedAmount` | `0` | **Yes** — ticket min/max checks, LTV check, shortfall check, `proposedEmi` target |
-| Tenure (months) | `tenureYears` (`tenureMonths / 12`) | `0` | **Yes** — min/max tenure check + EMI/eligibility calculation |
-| Monthly income (₹) | `monthlyIncome` | `0` | **Yes** — min income check, FOIR capacity, projected FOIR, shortfall check |
-| Existing EMIs / mo (₹) | `existingEmi` | `0` | **Yes** — subtracted from max allowed EMI, added into projected FOIR |
-| CIBIL score | `cibilScore` | `0` | **Yes** — compared to lender `minCibil` |
-| City | `city` | `""` | **Yes** — substring match against `coverageAreas` |
-| State | `stateName` | `""` | **Yes** — substring match against `coverageAreas` |
-| Properties offered as security | `properties[]` (`{ type, value }`) | `[{ type: "Residential", value: 0 }]` | **Yes** — property-wise LTV calculation |
-| Total property value (derived) | `propertyValue` | `0` | **Fallback only** (used if `properties` has no entry with `value > 0`) |
-| Vintage (months) | `vintageMonths` | **Hardcoded `0` in UI** | Engine supports it, **but UI always sends `0`**, so it never triggers |
-| **Documents the customer has** (`CUSTOMER_DOCS`, 13 checkboxes) | `checkedDocs` (UI state only) | `[]` | **No — NOT passed to `evaluateLenders`.** Has zero effect on status, score, eligible amount, remarks, or CSV export |
+---
 
-### Active Lender Pre-filter
+## 2. Eleven-Step Matching Workflow
 
-Before evaluating any rules:
+1. **Validate customer inputs** — Check mandatory inputs (`Loan required`, `Tenure`, `Monthly income`, `Existing EMI confirmed`, `CIBIL 300–900`, `City / State`, and `Property value` for secured products). Distinguish blank vs. explicit `₹0`.
+2. **Filter active lenders** — Evaluate only lenders where `lender.active === true`. Inactive lenders are excluded from ranked results.
+3. **Resolve effective lender policy** — Call `resolveEffectivePolicy(lender, profile.loanType, primaryPropType)` field-by-field while preserving `source` and `PolicyVerificationState`.
+4. **Check product, borrower profile & underwriting norms** — Check `loanTypes`, `employmentTypes`, `minCibil`, `minMonthlyIncome`, `minVintageMonths`, and exact `coverageAreas`.
+5. **Calculate independent Income / FOIR eligibility** — Compute `availableEmi` and `incomeEligibleAmount` using explicit ROI (`rateForCalc`), FOIR (`foirForCalc`), and normalized tenure (`calcMonths`).
+6. **Calculate independent Collateral / LTV eligibility** — Compute property-wise `capAmount` and sum into `ltvEligibleAmount` with `propertyBreakdowns[]`. Keep strictly separate from FOIR.
+7. **Evaluate ticket & tenure constraints independently** — Compare requested amount against `minLoanAmount` / `maxLoanAmount` and requested months against `minTenureMonths` / `maxTenureMonths`.
+8. **Evaluate document readiness** — Compare `documentsHeld` against product/profile mandatory and conditional document lists (`evaluateDocumentReadiness`). Keep separate from credit eligibility.
+9. **Combine independent caps & compute proposed EMI** — Set `eligibleAmount = min(applicable caps)` and record `limitingFactor`, `proposedEmi`, `proposedEmiBasis`, and `projectedFoir`.
+10. **Assign 4-status outcome & rank status-first** — Apply status precedence rules, generate criterion-derived remarks, sort by `STATUS_RANK` descending then `score` descending then lender name, and assign `rank` (`1..N`).
+11. **Present, export & hand off** — Render table, clickable status filters, expandable audit breakdown, 23-column CSV export, offer comparison modal, and `Apply` handoff with matching status/amount values.
+
+---
+
+## 3. Customer Inputs & Mandatory Field Rules
+
+### 3.1 `MatchCandidateProfile` Input Mapping
+
+| UI Field | Profile Property | Explicit Flag | Mandatory? |
+|---|---|---|---|
+| Loan product | `loanType` | Always selected | Yes |
+| Customer profile | `employmentType` | Always selected | Yes |
+| Loan required (₹) | `requestedAmount` | `requestedAmountProvided` (`raw !== "" && val > 0`) | Yes |
+| Tenure (months) | `tenureYears` (`months / 12`) | `tenureProvided` (`raw !== "" && months > 0`) | Yes |
+| Monthly income (₹) | `monthlyIncome` | `monthlyIncomeProvided` (`raw !== "" && val > 0`) | Yes |
+| Existing EMIs (₹) + confirm checkbox | `existingEmi` | `existingEmiConfirmed` (`noExistingEmi \|\| raw !== ""`) | Yes |
+| CIBIL score (300–900) | `cibilScore` | `cibilProvided` (`raw !== "" && val > 0`) + range `300–900` | Yes |
+| Employment / Business vintage (months) | `vintageMonths` | `vintageProvided` (`raw !== ""`) | Conditional — mandatory per lender when `minVintageMonths > 0` |
+| City / State | `city`, `stateName` | `Boolean(normCity \|\| normState)` | Yes (checked in `baseMissingInputs`) |
+| Properties offered as security | `properties[]`, `propertyValue` | `totalOfferedPropertyValue > 0` | Yes for `SECURED_PROPERTY_PRODUCTS` |
+| Documents the customer has (13 checkboxes) | `documentsHeld` | Array of checked document names | Optional (drives readiness, not credit pass/fail) |
+
+### 3.2 `SECURED_PROPERTY_PRODUCTS`
+
+The following products require `totalOfferedPropertyValue > 0` for a complete match:
+- `Home Loan`
+- `Loan Against Property (LAP)`
+- `Project Finance`
+- `Construction Finance`
+- `Builder and Real Estate Finance`
+
+---
+
+## 4. Field-by-Field Policy Resolution (`resolveEffectivePolicy`)
+
+Each field resolves independently (preventing a partial override such as setting only `maxLtv` from zeroing out `minLtv`).
+
+| Field | Resolution Priority (highest → lowest) | Verification State / Source |
+|---|---|---|
+| `minRate` | `prodPolicy.minRate > 0` → `lender.minRate` → `0` | `rateState = "Verified"` if `minRate > 0 \|\| maxRate > 0`, else `"To Verify"` |
+| `maxRate` | `prodPolicy.maxRate > 0` → `lender.maxRate` → `0` | `rateSource`: `"Product override"` / `"Lender base"` / `"Not configured"` |
+| `minFoir` | `prodPolicy.minFoir > 0` → `lender.minFoir` → `0` | `foirState = "Verified"` if `maxFoir > 0`, else `"To Verify"` |
+| `maxFoir` | `prodPolicy.maxFoir > 0` → `lender.maxFoir` → `0` | `foirSource`: `"Product override"` / `"Lender base"` / `"Not configured"` |
+| `minLtv` | `prodPropLtv.minLtv` → `lenderPropLtv.minLtv` → `prodPolicy.minLtv` → `lender.minLtv` → `0` | Display-only floor. Independent from `maxLtv`. |
+| `maxLtv` | `prodPropLtv.maxLtv` → `lenderPropLtv.maxLtv` → `prodPolicy.maxLtv` → `lender.maxLtv` → `0` | Enforced collateral cap. `ltvState`: `"Verified"` (`maxLtv > 0`), `"Indicative"` (`minLtv > 0` only), else `"To Verify"`. |
+| `minCibil` | `prodPolicy.minCibil > 0` → `lender.minCibil` → `0` | Lender-wide fallback if unset on product |
+| `minMonthlyIncome` | `prodPolicy.minMonthlyIncome > 0` → `lender.minMonthlyIncome` → `0` | Lender-wide fallback if unset on product |
+| `minLoanAmount` | `prodPolicy.minLoanAmount > 0` → `lender.minLoanAmount` → `0` | Lender-wide fallback if unset on product |
+| `maxLoanAmount` | `prodPolicy.maxLoanAmount > 0` → `lender.maxLoanAmount` → `0` | Lender-wide fallback if unset on product |
+| `minTenureMonths` | `prodPolicy.minTenureMonths > 0` → `lender.minTenureMonths` → `0` | Lender-wide fallback if unset on product |
+| `maxTenureMonths` | `prodPolicy.maxTenureMonths > 0` → `lender.maxTenureMonths > 0` → `lender.maxTenureYears * 12` → `0` | Single canonical value in months |
+| `minVintageMonths` | `prodPolicy.minVintageMonths > 0` → `lender.minVintageMonths` → `0` | Lender-wide fallback if unset on product |
+| `employmentTypes` | non-empty `prodPolicy.employmentTypes` → non-empty `lender.employmentTypes` → `[]` | Empty list triggers `PROFILE_TO_VERIFY` (`To Verify`), never silent "accept all" |
+| `coverageAreas` | `lender.coverageAreas` (lender-level only) | Empty string triggers `LOCATION_POLICY_TO_VERIFY` (`To Verify`) |
+
+> **Note on `minLtv`:** `minLtv` is documented and displayed purely as an indicative floor reference. Only `maxLtv` caps the collateral-based eligible loan amount (`propertyValue * maxLtv / 100`).
+
+---
+
+## 5. Evaluation Rules, Outcomes & Reason Codes
+
+Each check records `{ code, criterion, outcome, detail, source? }` using the `CriterionOutcome` enum:
+- `Passed`
+- `Failed`
+- `Conditional`
+- `Not Provided`
+- `Not Configured`
+- `To Verify`
+- `Not Applicable`
+
+### 5.1 Criterion Table
+
+| Criterion | Condition | Outcome | Reason Code | Effect |
+|---|---|---|---|---|
+| Loan product | `lender.loanTypes.length === 0` | `To Verify` | `PRODUCT_TO_VERIFY` | `hasMaterialUnverifiedPolicy = true`, adds to `toVerifyItems` |
+| Loan product | Does not include `profile.loanType` | `Failed` | `PRODUCT_NOT_OFFERED` | `hardFail = true` |
+| Loan product | Includes `profile.loanType` | `Passed` | `PRODUCT_MATCH` | Pass |
+| Customer profile | `eff.employmentTypes.length === 0` | `To Verify` | `PROFILE_TO_VERIFY` | `hasConditional = true`, penalty `-5`, adds to `toVerifyItems` |
+| Customer profile | Does not match (`profileMatchesLender`) | `Failed` | `PROFILE_EXCLUDED` | `hardFail = true` |
+| Customer profile | Matches (incl. `Self-Employed` / `Professional` aliases) | `Passed` | `PROFILE_MATCH` | Pass |
+| CIBIL score | `eff.minCibil <= 0` | `Not Configured` | `CIBIL_POLICY_TO_VERIFY` | `hasConditional = true`, penalty `-5`, adds to `toVerifyItems` |
+| CIBIL score | Missing or outside `300–900` | `Not Provided` | `CIBIL_NOT_PROVIDED` | Listed in `missingInputs` |
+| CIBIL score | Short by `1–20` pts below `eff.minCibil` | `Conditional` | `CIBIL_MINOR_GAP` | `hasConditional = true`, penalty `-15` |
+| CIBIL score | Short by `> 20` pts below `eff.minCibil` | `Failed` | `CIBIL_BELOW_CUTOFF` | `hardFail = true` |
+| CIBIL score | `cibilScore >= eff.minCibil` | `Passed` | `CIBIL_PASS` | Pass |
+| Minimum income | `eff.minMonthlyIncome <= 0` | `Not Configured` | `MIN_INCOME_NOT_CONFIGURED` | Informational |
+| Minimum income | Missing income | `Not Provided` | `INCOME_NOT_PROVIDED` | Listed in `missingInputs` |
+| Minimum income | `monthlyIncome < eff.minMonthlyIncome` | `Failed` | `MIN_INCOME_FAILED` | `hardFail = true` |
+| Minimum income | `monthlyIncome >= eff.minMonthlyIncome` | `Passed` | `MIN_INCOME_PASS` | Pass |
+| Vintage | `eff.minVintageMonths <= 0` | `Not Configured` | `VINTAGE_NOT_CONFIGURED` | Informational |
+| Vintage | `!vintageProvided` | `Not Provided` | `VINTAGE_NOT_PROVIDED` | Added to lender `missingInputs` |
+| Vintage | `vintageMonths < eff.minVintageMonths` | `Conditional` | `VINTAGE_BELOW_NORM` | `hasConditional = true`, penalty `-10` |
+| Vintage | `vintageMonths >= eff.minVintageMonths` | `Passed` | `VINTAGE_PASS` | Pass |
+| Location coverage | `coverageAreas` blank | `To Verify` | `LOCATION_POLICY_TO_VERIFY` | `hasConditional = true`, penalty `-5`, adds to `toVerifyItems` |
+| Location coverage | `"pan india"` or `"all india"` | `Passed` | `LOCATION_PASS_PAN_INDIA` | Pass |
+| Location coverage | `!hasLocationInput` | `Not Provided` | `LOCATION_NOT_PROVIDED` | Listed in `missingInputs` |
+| Location coverage | Exact token match (city, state, or `gujarat` / `all gujarat` via `isGujaratCity`) | `Passed` | `LOCATION_PASS` | Pass |
+| Location coverage | No exact token match | `To Verify` | `LOCATION_TO_VERIFY` | `hasConditional = true`, penalty `-15`, adds to `toVerifyItems` |
+| Tenure | `!tenureProvided` | `Not Provided` | `TENURE_NOT_PROVIDED` | Listed in `missingInputs` |
+| Tenure | `requestedMonths < eff.minTenureMonths` | `Conditional` | `TENURE_BELOW_MIN` | `hasConditional = true`, penalty `-10` |
+| Tenure | `requestedMonths > eff.maxTenureMonths` | `Conditional` | `TENURE_CAPPED` | `hasConditional = true`, penalty `-10` |
+| Tenure | Both min and max are `0` | `Not Configured` | `TENURE_TO_VERIFY` | Adds `"Tenure limit"` to `toVerifyItems` |
+| Tenure | Within configured range | `Passed` | `TENURE_PASS` | Pass |
+| ROI policy | Both `minRate` and `maxRate` are `0` | `To Verify` | `ROI_TO_VERIFY` | `hasMaterialUnverifiedPolicy = true`, assumes `10.5%` (logged in `assumptions`) |
+| FOIR policy | `maxFoir <= 0` | `To Verify` | `FOIR_POLICY_TO_VERIFY` | `hasMaterialUnverifiedPolicy = true`, assumes `60%` (logged in `assumptions`) |
+| Collateral / LTV | Unsecured product and no property value | `Not Applicable` | `LTV_NOT_APPLICABLE` | Not applicable |
+| Collateral / LTV | Secured product and value is `0` | `Not Provided` | `PROPERTY_VALUE_NOT_PROVIDED` | Listed in `missingInputs` |
+| Collateral / LTV | No `maxLtv` configured for offered property type(s) | `To Verify` | `LTV_POLICY_TO_VERIFY` | `hasMaterialUnverifiedPolicy = true`, adds to `toVerifyItems` |
+| Collateral / LTV | `requestedAmount > ltvEligibleAmount` (partial unconfigured props also flag `hasConditional`) | `Conditional` | `LTV_CAP_EXCEEDED` | `hasConditional = true`, penalty `-15` (NEVER FOIR fail) |
+| Collateral / LTV | `requestedAmount <= ltvEligibleAmount` | `Passed` | `LTV_PASS` | Pass (`minLtv` noted as display-only floor if `> 0`) |
+| Ticket size | `requestedAmount < eff.minLoanAmount` | `Failed` | `TICKET_BELOW_MIN` | `hardFail = true` |
+| Ticket size | `requestedAmount > eff.maxLoanAmount` | `Conditional` | `TICKET_ABOVE_MAX` | `hasConditional = true`, penalty `-20` |
+| Ticket size | Both min and max are `0` | `Not Configured` | `TICKET_NOT_CONFIGURED` | Adds `"Loan ticket limits"` to `toVerifyItems` |
+| Ticket size | Within configured range | `Passed` | `TICKET_PASS` | Pass |
+| FOIR / Income capacity | `incomeEligibleAmount < requestedAmount` by `> 25%` | `Failed` | `FOIR_SHORTFALL_MAJOR` | `hardFail = true` |
+| FOIR / Income capacity | `incomeEligibleAmount < requestedAmount` by `<= 25%` | `Conditional` | `FOIR_SHORTFALL_MINOR` | `hasConditional = true`, penalty `-15` |
+| FOIR / Income capacity | `incomeEligibleAmount >= requestedAmount` | `Passed` | `FOIR_PASS` | Pass |
+| Documents | `missingMandatoryDocs.length === 0` | `Passed` | `DOCS_READY` | Readiness only — does not alter credit status |
+| Documents | `missingMandatoryDocs.length > 0` | `Conditional` | `DOCS_PENDING` | Appends pending count to remarks; does not alter credit `status` or `eligibleAmount` |
+
+> **Location Matching Detail:** `normalizeLocationToken` lowercases, strips non-alphanumeric characters to spaces, and collapses whitespace. Tokens are split on `,` and `/`. Exact equality is required — e.g., `"Sur"` will NOT match `"Surat"`, and `"Indore"` will NOT match `"India"`.
+
+> **Mandatory City / State Note:** Because `baseMissingInputs` requires City or State from the customer, leaving both blank produces `Insufficient Data` even if a lender is marked `"Pan India"`.
+
+> **Profile Alias Rules (`profileMatchesLender`):**
+> - Exact match always passes.
+> - `Self-employed Professional` matches lender entries `"Professional"` or `"Self-Employed"`.
+> - `Self-employed Business` and `Company / LLP / Partnership` match lender entry `"Self-Employed"`.
+
+---
+
+## 6. Independent Eligibility & EMI Formulas
+
+1. **Calculation ROI (`rateForCalc`)**
+   - If `minRate > 0 && maxRate > 0`: `(minRate + maxRate) / 2`
+   - Else if `minRate > 0 || maxRate > 0`: `minRate || maxRate`
+   - Else: `10.5%` (stored in `assumedRateUsed`, logged in `assumptions[]`, sets `hasMaterialUnverifiedPolicy = true`)
+
+2. **Calculation FOIR (`foirForCalc`)**
+   - If `maxFoir > 0`: `maxFoir`
+   - Else: `60%` (stored in `assumedFoirUsed`, logged in `assumptions[]`, sets `hasMaterialUnverifiedPolicy = true`)
+
+3. **Eligible Tenure (`tenureEligibleMonths`)**
+   - If `requestedMonths > 0`: `eff.maxTenureMonths > 0 ? Math.min(requestedMonths, eff.maxTenureMonths) : requestedMonths`
+   - Else: `null` (blank tenure is never replaced with lender max)
+   - `calcMonths = tenureEligibleMonths ? Math.max(12, tenureEligibleMonths) : 0`
+
+4. **Calculation A — Income / FOIR Eligibility (`incomeEligibleAmount`)**
+   - Uses `calculateEligibility(monthlyIncome, safeExistingEmi, foirForCalc, rateForCalc, calcMonths)` when `incomeProvided && calcMonths > 0`.
+   - `safeExistingEmi = existingEmiConfirmed ? Math.max(0, existingEmi) : 0`.
+   - Rounded to nearest rupee, floored at `0`.
+
+5. **Calculation B — Property-wise Collateral / LTV Eligibility (`ltvEligibleAmount`)**
+   - For each property in `valuedProps` (or `fallbackPropValue` if only `propertyValue` is supplied):
+     - Resolves `resolveEffectivePolicy(lender, profile.loanType, prop.type)`.
+     - If `maxLtv > 0`: `capAmount = Math.round((prop.value * propPolicy.maxLtv) / 100)`, `state = "Verified"`.
+     - Else: marks `ltvAnyUnconfigured = true`, `capAmount = 0`, `state = "To Verify"`.
+   - `ltvEligibleAmount` is the sum of configured property caps (or `null` if no property has a configured `maxLtv`).
+
+6. **Calculation C — Ticket Size Cap (`ticketEligibleAmount`)**
+   - `eff.maxLoanAmount > 0 ? eff.maxLoanAmount : null`.
+
+7. **Combined Indicative Eligible Amount & Limiting Factor**
+   - Collects applicable caps: `Income / FOIR` (when `incomeProvided && calcMonths > 0`), `LTV Cap` (when `ltvEligibleAmount !== null`), and `Max Ticket` (when `ticketEligibleAmount !== null`).
+   - `eligibleAmount = min(capCandidates)` (rounded integer, `>= 0`).
+   - `limitingFactor` = label of the smallest cap (`"Income / FOIR"`, `"LTV Cap"`, `"Max Ticket"`, or `"Not Assessed"`).
+
+8. **Proposed EMI & Projected FOIR**
+   - Basis priority:
+     1. If `requestedProvided`: `emiTarget = requestedAmount`, `proposedEmiBasis = "Requested Amount"`
+     2. Else if `eligibleAmount > 0`: `emiTarget = eligibleAmount`, `proposedEmiBasis = "Indicative Eligible Amount"`
+     3. Else: `proposedEmiBasis = "Not Assessed"`
+   - `proposedEmi = Math.round(calculateEMI(emiTarget, rateForCalc, calcMonths).emi)`
+   - `projectedFoir = incomeProvided ? Math.round(((safeExistingEmi + proposedEmi) / monthlyIncome) * 1000) / 10 : null`
+
+---
+
+## 7. Document Readiness Mapping (Separate from Credit Status)
+
+The 13 customer-side checkboxes in `LenderMatchingScreen.tsx` are:
+`PAN`, `Aadhaar`, `Salary slips`, `Form 16`, `ITR`, `Audited financials`, `GST returns`, `Bank statements`, `Business proof`, `Property title deed`, `Approved plan`, `Property tax receipt`, `Existing loan statement`.
+
+| Condition | Mandatory Docs | Conditional Docs |
+|---|---|---|
+| Base (all loans) | `PAN`, `Aadhaar`, `Bank statements` | `Existing loan statement` |
+| `employmentType === "Salaried"` | `Salary slips`, `Form 16` | — |
+| Non-salaried profiles | `ITR`, `Business proof` | `Audited financials`, `GST returns` |
+| `SECURED_PROPERTY_PRODUCTS` | `Property title deed` | `Approved plan`, `Property tax receipt` |
+| `Balance Transfer / Loan Takeover` | Moves `Existing loan statement` from conditional to mandatory | — |
+
+- `documentReadiness.loginPendingDocs` equals `missingMandatoryDocs`.
+- Document readiness is displayed as `available / requiredCount` plus stage summary (`All mapped docs ready`, `Login docs ready · N conditional pending`, or `N mandatory doc(s) pending`).
+- Toggling documents updates readiness, `DOCS_READY`/`DOCS_PENDING`, remarks, and CSV — it does **not** change `status`, `score`, or `eligibleAmount`.
+
+---
+
+## 8. 4-Status Precedence & Status-First Ranking
+
+### 8.1 Status Assignment (Strict Precedence)
 
 ```ts
-lenders.filter((l) => l.active)
+let status: MatchStatus = "Basic Match";
+if (hardFail) {
+  status = "Not Matched";
+} else if (missingInputs.length > 0 || hasMaterialUnverifiedPolicy) {
+  status = "Insufficient Data";
+} else if (hasConditional || toVerifyItems.length > 0) {
+  status = "Conditional";
+}
 ```
 
-Paused / inactive lenders (`active === false`) are completely skipped and never appear in the **Matching result** table.
+### 8.2 Strict Status-First Sorting
+
+1. `STATUS_RANK`: `Basic Match (4)` > `Conditional (3)` > `Insufficient Data (2)` > `Not Matched (1)`.
+2. Secondary tie-breaker **only within the same status band**:
+   - `baseRateForScore = eff.minRate > 0 ? eff.minRate : 12`
+   - `rateAdvantage = Math.max(0, 20 - baseRateForScore)`
+   - `coverageBonus = requestedProvided && finalEligibleAmount >= requestedAmount ? 5 : 0`
+   - `score = round2(rateAdvantage + coverageBonus - softPenalty)`
+3. Tertiary tie-breaker: alphabetical `lender.name.localeCompare(...)`.
+4. Final `rank` is assigned sequentially (`1..N`) with `rankExplanation`.
 
 ---
 
-## 3. Priority of Product-Wise & Property-Wise Criteria (`resolveEffectivePolicy`)
+## 9. Worked Examples
 
-Every lender has a base (default) policy and optional nested overrides:
+### Example A — Clean Home Loan (`Basic Match`)
+- **Customer:** Salaried, requested `₹40,00,000`, tenure `240 mo`, income `₹1,20,000`, existing EMI `₹0` (confirmed), CIBIL `780`, vintage `48 mo`, Ahmedabad / Gujarat, Residential property `₹60,00,000`, all mandatory docs checked.
+- **Lender:** Offers Home Loan, accepts Salaried, CIBIL `700+`, min income `₹35,000`, vintage `24 mo`, ROI `8.5%–9.5%`, FOIR `60%`, max LTV `80%`, ticket `₹5L–₹2Cr`, max tenure `300 mo`, coverage `Gujarat`.
+- **Checks:** Product, profile, CIBIL, income, vintage, location, tenure, LTV (`₹48L` cap ≥ `₹40L`), ticket, FOIR (`> ₹40L`), docs — all `Passed`.
+- **Result:** `Basic Match`, `limitingFactor = "LTV Cap"` (if income cap exceeds `₹48L`) or `"Income / FOIR"`, remarks list the exact evaluated criteria passed.
 
-- **Base lender policy:** `lender.minRate`, `lender.maxRate`, `lender.minFoir`, `lender.maxFoir`, `lender.minLtv`, `lender.maxLtv`
-- **Product-wise override:** `lender.productPolicies[loanType]` (contains `minRate`, `maxRate`, `minLtv`, `maxLtv`, `minFoir`, `maxFoir`, and optional nested `propertyLtvs`)
-- **Lender-level property override:** `lender.propertyLtvs[propertyType]` (`minLtv`, `maxLtv`)
-- **Product + Property override:** `lender.productPolicies[loanType].propertyLtvs[propertyType]` (`minLtv`, `maxLtv`)
+### Example B — LAP LTV-Only Shortfall (`₹45L` / `₹50L` / `60%` → `Conditional`, NOT FOIR Fail)
+- **Customer:** LAP request `₹45,00,000`, Residential property `₹50,00,000`, high income giving `incomeEligibleAmount ≈ ₹1,51,00,000`, existing EMI confirmed, CIBIL `760`, Ahmedabad / Gujarat.
+- **Lender:** `maxLtv = 60%` → `ltvEligibleAmount = ₹30,00,000`.
+- **Checks:**
+  - `Collateral / LTV`: `₹45L > ₹30L` → **`Conditional` (`LTV_CAP_EXCEEDED`)**
+  - `FOIR / Income capacity`: `₹1.51Cr >= ₹45L` → **`Passed` (`FOIR_PASS`)**
+- **Result:** `status = "Conditional"`, `eligibleAmount = ₹30,00,000`, `limitingFactor = "LTV Cap"`. **Never** reported as a FOIR hard failure.
 
-### Resolution Priority Table
+### Example C — Multi-Property LAP (`Residential + Commercial`)
+- **Customer:** Residential `₹40,00,000` + Commercial `₹50,00,000`.
+- **Lender:** Residential `maxLtv = 75%` (`₹30,00,000` cap) + Commercial `maxLtv = 60%` (`₹30,00,000` cap).
+- **Result:** `ltvEligibleAmount = ₹60,00,000`; table LTV displays `Residential 75% + Commercial 60%`; expandable panel shows each property row with type, value, LTV %, cap amount, and policy source.
 
-| Parameter | Priority Order (highest → lowest) | Override Rule |
-| --- | --- | --- |
-| **ROI (`minRate`)** | 1. `productPolicies[loanType].minRate`<br>2. `lender.minRate` | Field-by-field: override wins **only if `> 0`**. |
-| **ROI (`maxRate`)** | 1. `productPolicies[loanType].maxRate`<br>2. `lender.maxRate` | Field-by-field: override wins **only if `> 0`**. |
-| **FOIR (`minFoir`)** | 1. `productPolicies[loanType].minFoir`<br>2. `lender.minFoir` | Field-by-field: override wins **only if `> 0`**. |
-| **FOIR (`maxFoir`)** | 1. `productPolicies[loanType].maxFoir`<br>2. `lender.maxFoir` | Field-by-field: override wins **only if `> 0`**. |
-| **LTV (`minLtv`, `maxLtv`)** | 1. `productPolicies[loanType].propertyLtvs[propertyType]`<br>2. `lender.propertyLtvs[propertyType]`<br>3. `productPolicies[loanType]`<br>4. `lender.minLtv` / `lender.maxLtv` | **Pair override**: if `minLtv > 0 \|\| maxLtv > 0`, **both** `minLtv` and `maxLtv` are replaced by that tier's pair. |
+### Example D — Missing CIBIL or Unconfirmed Existing EMI (`Insufficient Data`)
+- **Customer:** CIBIL blank OR existing EMI blank with *"No existing EMIs"* unchecked.
+- **Result:** `missingInputs` lists the exact missing fields; `status = "Insufficient Data"` (never `Basic Match`).
 
-### Which `propertyType` Is Used?
-
-1. **For displayed `ltvRange` (the LTV column in Matching result):**
-   - `primaryPropType` = `type` of the **first** property in `properties` with `value > 0`; if none have `value > 0`, uses `properties[0]?.type`.
-2. **For the actual LTV maximum loan amount calculation:**
-   - Iterates over **every** property with `value > 0`.
-   - Calls `resolveEffectivePolicy(lender, profile.loanType, prop.type)` **independently for each property**, and sums their caps.
-
-> **Note:** Loan ticket size (`minLoanAmount`, `maxLoanAmount`), tenure (`minTenureMonths`, `maxTenureMonths`, `maxTenureYears`), `minCibil`, `minMonthlyIncome`, `minVintageMonths`, `employmentTypes`, and `coverageAreas` are **lender-level only** (no product-wise or property-wise overrides).
-
----
-
-## 4. Exact Evaluation Rules (Hard Fail vs Soft Penalty vs Neutral)
-
-Each lender starts with:
-
-- `hardFail = false`
-- `softPenalty = 0`
-- `reasons = []`
-
-Then the engine evaluates these checks in sequence:
-
-| # | Criterion | Condition Checked | Result | Penalty | Exact Remark Added |
-| --- | --- | --- | --- | --- | --- |
-| 1a | **Loan product** | `lender.loanTypes.length > 0` AND `!lender.loanTypes.includes(loanType)` | **Hard Fail** | — | `Does not offer {loanType}` |
-| 1b | **Loan product (missing on lender)** | `lender.loanTypes.length === 0` | **Soft** | `-5` | `Loan products to verify` |
-| 2 | **Customer profile** | `lender.employmentTypes.length > 0` AND no match (with legacy aliases below) | **Hard Fail** | — | `Excludes {employmentType} profile` |
-| 3a | **CIBIL score (minor gap)** | `minCibil > 0` AND `cibilScore > 0` AND `0 < (minCibil - cibilScore) <= 20` | **Soft** | `-15` | `CIBIL {diff} pts below norm ({minCibil}+)` |
-| 3b | **CIBIL score (major gap)** | `minCibil > 0` AND `cibilScore > 0` AND `(minCibil - cibilScore) > 20` | **Hard Fail** | — | `CIBIL below {minCibil}` |
-| 3c | **CIBIL norm missing on lender** | `minCibil === 0` | **Neutral (info only)** | `0` | `CIBIL norm to verify` |
-| 4 | **Minimum monthly income** | `minMonthlyIncome > 0` AND `monthlyIncome > 0` AND `monthlyIncome < minMonthlyIncome` | **Hard Fail** | — | `Monthly income below ₹{minMonthlyIncome}` |
-| 5 | **Business/job vintage** | `minVintageMonths > 0` AND `vintageMonths > 0` AND `vintageMonths < minVintageMonths` | **Soft** | `-10` | `Vintage below {minVintageMonths} mos` *(currently inactive from UI because UI passes `0`)* |
-| 6 | **Location / coverage** | `coverageAreas` non-empty AND `!== "pan india"` (case-insensitive) AND (`city` OR `stateName` provided) AND no bidirectional substring match | **Soft** | `-15` | `Coverage ({coverageAreas}) to verify for {city or stateName}` |
-| 7a | **Tenure below minimum** | `minTenureMonths > 0` AND `requestedMonths < minTenureMonths` | **Soft** | `-10` | `Tenure below min {minTenureMonths} months` |
-| 7b | **Tenure above maximum** | `lender.maxTenureMonths > 0` AND `requestedMonths > lender.maxTenureMonths` | **Soft** | `-10` | `Tenure capped at {maxTenureMonths} months` |
-| 8 | **Property LTV cap exceeded** | `totalLtvCap > 0` AND `requestedAmount > totalLtvCap` | **Soft** | `-15` | Multi-prop: `LTV ({type1} {max1}% + {type2} {max2}%) caps amount at ₹{totalLtvCap}`<br>Single fallback: `LTV ({maxLtv}%) caps amount at ₹{ltvCap}` |
-| 9a | **Below minimum ticket** | `requestedAmount > 0` AND `minLoanAmount > 0` AND `requestedAmount < minLoanAmount` | **Hard Fail** | — | `Below min ticket ₹{minLoanAmount}` |
-| 9b | **Above maximum ticket** | `requestedAmount > 0` AND `maxLoanAmount > 0` AND `requestedAmount > maxLoanAmount` | **Soft** | `-20` | `Exceeds max ticket ₹{maxLoanAmount}` |
-| 10a | **Eligible amount shortfall ≤ 25%** | `requestedAmount > 0` AND `monthlyIncome > 0` AND `cappedEligible < requestedAmount` AND `shortfallPct <= 25` | **Soft** | `-15` | `FOIR caps amount at ₹{cappedEligible}` |
-| 10b | **Eligible amount shortfall > 25%** | `requestedAmount > 0` AND `monthlyIncome > 0` AND `cappedEligible < requestedAmount` AND `shortfallPct > 25` | **Hard Fail** | — | `FOIR eligible amount (₹{cappedEligible}) short by >25%` |
-| 11 | **Documents checklist** | *(Not evaluated)* | **Ignored** | `0` | None |
-
-### Legacy Profile Alias Matching (Rule 2)
-
-If `lender.employmentTypes` does not contain the exact `employmentType`:
-- Candidate `"Self-employed Professional"` matches lender values `"Professional"` or `"Self-Employed"`.
-- Candidate `"Self-employed Business"` matches `"Self-Employed"`.
-- Candidate `"Company / LLP / Partnership"` matches `"Self-Employed"`.
-- If `lender.employmentTypes` is empty (`[]`), **all profiles pass**.
-
-### Location Matching Logic (Rule 6)
-
-`coverageAreas` is lowercased and split on `,` (trimmed, empty tokens removed). A match succeeds if **any** token `a` satisfies:
-
-```ts
-(cCity && a.includes(cCity)) ||
-(cState && a.includes(cState)) ||
-(cCity && cCity.includes(a)) ||
-(cState && cState.includes(a))
-```
-
-If `coverageAreas` is empty OR equals `"pan india"`, location check is **skipped (pass)**.
+### Example E — Status-First Ranking Prevents Inversion
+- **Lender A:** `Conditional` with `-40` exception penalties and `11.5%` ROI.
+- **Lender B:** `Not Matched` (product or hard CIBIL fail) with `8.2%` ROI.
+- **Result:** Lender A (`STATUS_RANK = 3`) always ranks **above** Lender B (`STATUS_RANK = 1`).
 
 ---
 
-## 5. Exact Calculation Formulas
+## 10. UI Audit Breakdown & 23-Column CSV Export
 
-### Step A — Effective Tenure
+### 10.1 Expandable Per-Lender Audit Panel
+Clicking the row chevron expands:
+- 6-card cap & EMI grid: `Income / FOIR Cap`, `Collateral LTV Cap`, `Max Ticket Cap`, `Eligible Tenure`, `Available EMI`, `EMI Basis`
+- `Property-Wise Collateral / LTV Breakdown` table (when properties exist)
+- `Criterion-by-Criterion Evaluation` list with outcome badge per check
+- `Document Readiness` summary (Available, Missing mandatory, Missing conditional)
+- `Ranking, Assumptions & Gaps` (`Rank #N` explanation, `Assumptions`, `To Verify`)
 
-```text
-maxMonths       = lender.maxTenureMonths > 0
-                    ? lender.maxTenureMonths
-                    : (lender.maxTenureYears > 0 ? lender.maxTenureYears × 12 : 240)
-requestedMonths = profile.tenureYears > 0
-                    ? Math.round(profile.tenureYears × 12)
-                    : maxMonths
-tenureMonths    = min(max(12, requestedMonths), maxMonths)
-```
-
-*(Note: check 7b uses `lender.maxTenureMonths > 0`, whereas `maxMonths` also falls back to `maxTenureYears × 12` or `240`.)*
-
-### Step B — Effective FOIR & Midpoint ROI
-
-```text
-effectiveFoir = eff.maxFoir > 0 ? eff.maxFoir : 60
-midRate       = (eff.minRate > 0 && eff.maxRate > 0)
-                  ? (eff.minRate + eff.maxRate) / 2
-                  : (eff.minRate || eff.maxRate || 10.5)
-```
-
-### Step C — Income / FOIR-Based Loan Eligibility (`calculateEligibility`)
-
-```text
-maxAllowedTotalEmi = monthlyIncome × effectiveFoir / 100
-availableEmi       = max(0, maxAllowedTotalEmi - max(0, existingEmi))
-r                  = midRate / 12 / 100
-factor             = (1 + r) ^ tenureMonths
-
-If monthlyIncome <= 0 OR availableEmi <= 0:
-    eligibleLoanAmount = 0
-Else if midRate <= 0:
-    eligibleLoanAmount = availableEmi × tenureMonths
-Else:
-    eligibleLoanAmount = availableEmi × (factor - 1) / (r × factor)
-```
-
-### Step D — Lender Ticket Cap
-
-```text
-cappedEligible = lender.maxLoanAmount > 0
-                   ? min(eligibleLoanAmount, lender.maxLoanAmount)
-                   : eligibleLoanAmount
-```
-
-### Step E — Property-Wise LTV Cap
-
-```text
-If properties contains >= 1 entry with value > 0:
-    totalLtvCap = Σ (prop.value × effectiveMaxLtv(lender, loanType, prop.type) / 100)
-                  for every property where value > 0 AND effectiveMaxLtv > 0
-    If any property had effectiveMaxLtv > 0 AND totalLtvCap > 0:
-        cappedEligible = cappedEligible > 0 ? min(cappedEligible, totalLtvCap) : totalLtvCap
-Else if propertyValue > 0 AND eff.maxLtv > 0:
-    ltvCap         = propertyValue × eff.maxLtv / 100
-    cappedEligible = cappedEligible > 0 ? min(cappedEligible, ltvCap) : ltvCap
-```
-
-> **Important behavior:** If `monthlyIncome === 0` (blank) so income-based `eligibleLoanAmount === 0`, and a property value IS entered, `cappedEligible` becomes `totalLtvCap` (via the `cappedEligible > 0 ? min(...) : totalLtvCap` branch).
-
-### Step F — Proposed EMI & Projected FOIR
-
-```text
-requested     = profile.requestedAmount > 0 ? profile.requestedAmount : cappedEligible
-targetAmount  = lender.maxLoanAmount > 0 ? min(requested, lender.maxLoanAmount) : requested
-proposedEmi   = calculateEMI(targetAmount, midRate, tenureMonths).emi
-                // = targetAmount × r × factor / (factor - 1)
-projectedFoir = monthlyIncome > 0
-                  ? round(((existingEmi + proposedEmi) / monthlyIncome) × 100, 1 decimal)
-                  : 0
-```
-
-### Step G — Shortfall Percentage
-
-Evaluated only when `requestedAmount > 0 && monthlyIncome > 0 && cappedEligible < requestedAmount`:
-
-```text
-shortfallPct = ((requestedAmount - cappedEligible) / requestedAmount) × 100
-```
-
-- `shortfallPct > 25` → **Hard Fail** (`Ineligible`)
-- `0 < shortfallPct <= 25` → **Soft Penalty `-15`** (`Conditional`)
+### 10.2 CSV Export Columns (23 Columns)
+1. `Rank`
+2. `Lender`
+3. `Match Status`
+4. `Limiting Factor`
+5. `Income Eligible`
+6. `LTV Cap`
+7. `Max Ticket Cap`
+8. `Tenure Eligible (mo)`
+9. `Final Indicative Eligible`
+10. `Proposed EMI`
+11. `EMI Basis`
+12. `Projected FOIR %`
+13. `ROI Band`
+14. `ROI State`
+15. `LTV Band`
+16. `FOIR Band`
+17. `Docs Ready`
+18. `Missing Mandatory Docs`
+19. `Reason Codes`
+20. `Missing Inputs`
+21. `To Verify`
+22. `Assumptions`
+23. `Remarks`
 
 ---
 
-## 6. How Missing, Pending, or Blank Information Affects the Result
+## 11. QA & Acceptance Test Matrix (QA-01 to QA-20)
 
-| Missing Field | Owner / Advisor Action | Actual Engine Effect |
-| --- | --- | --- |
-| Customer **Loan required** = blank / `0` | Skips ticket min/max, LTV excess penalty, and shortfall checks | `proposedEmi` is calculated on `cappedEligible` instead. Can still show `Eligible`! |
-| Customer **Monthly income** = blank / `0` | Skips min income check, FOIR shortfall check, sets `projectedFoir = 0` | `eligibleLoanAmount = 0` (unless property value sets `totalLtvCap`). |
-| Customer **CIBIL score** = blank / `0` | Skips CIBIL comparison completely | No penalty and no remark (unless lender also has `minCibil === 0`). |
-| Customer **City & State** = both blank | Skips location/coverage check completely | No penalty, even for regional lenders. |
-| Customer **Tenure** = blank / `0` | Defaults `requestedMonths = maxMonths` (lender max, or `240` mo) | Never triggers min/max tenure penalty. |
-| Customer **Existing EMIs** = blank / `0` | Treated as `0` | Full `maxAllowedTotalEmi` is available. |
-| Customer **Property value** = blank / `0` | Skips LTV cap calculation completely | `eligibleLoanAmount` is bounded only by FOIR and `maxLoanAmount`. |
-| Customer **Documents checkboxes** | Not wired into `evaluateLenders` | **Zero effect** on matching or ranking. |
-| Lender **`loanTypes`** = `[]` | Treated as "to verify" | Soft penalty `-5`, remark `Loan products to verify` (`Conditional`). |
-| Lender **`employmentTypes`** = `[]` | Treated as "accepts all profiles" | Passes with `0` penalty. |
-| Lender **`minCibil`** = `0` | Treated as "to verify" | Adds remark `CIBIL norm to verify` with **`0` penalty** (stays `Eligible` if no other issues!). |
-| Lender **`maxFoir`** = `0` | Defaults internally to `60%` | Display column shows `to verify` (or `From {minFoir}%`). |
-| Lender **`minRate` & `maxRate`** = `0` | `midRate` defaults to `10.5%`; `baseRate` for scoring defaults to `12%` | Display column shows `to verify`. |
-| Lender **`maxLtv`** = `0` | LTV cap skipped | Display column shows `to verify`. |
-| Lender **`minLoanAmount` / `maxLoanAmount`** = `0` | Unbounded on that side | Display column shows `to verify` / `From ...` / `Up to ...`. |
-| Lender **`coverageAreas`** = `""` or `"Pan India"` | Treated as unrestricted | Passes with `0` penalty. |
-
----
-
-## 7. Status Classification, Scoring & Ranking
-
-### Final Status
-
-```ts
-if (hardFail)              status = "Ineligible";
-else if (softPenalty > 0)  status = "Conditional";
-else                       status = "Eligible";
-```
-
-If `reasons.length === 0`, the engine adds the default positive reason:
-`"Meets {loanType} ROI, FOIR, LTV, and CIBIL criteria"`
-
-### Ranking Score Formula (internal sort only)
-
-```text
-statusBase    = Eligible    → 100
-                Conditional → 65
-                Ineligible  → 15
-
-baseRate      = eff.minRate > 0 ? eff.minRate : 12
-rateAdvantage = max(0, 20 - baseRate)
-
-score         = statusBase + rateAdvantage - softPenalty
-```
-
-Results are sorted **descending by `score`**: `results.sort((a, b) => b.score - a.score)`.
-
-> **Important notes:**
-> 1. `score` is used **only for sorting** — it is not shown as a column in the UI table or exported in CSV.
-> 2. **Possible score inversion:** Because `softPenalty` is subtracted from `65` (Conditional) while `rateAdvantage` is added to `15` (Ineligible), a Conditional lender with many soft penalties (total ≥ ~50–60 pts) can sort **below** an Ineligible lender with a low `minRate`.
-> 3. Lower `minRate` acts as the tie-breaker among lenders with the same status and penalty total.
-
----
-
-## 8. Key Edge Cases & Subtle Interactions in Current Logic
-
-1. **LTV + FOIR Double-Trigger:**
-   When `requestedAmount > totalLtvCap`, the engine adds the LTV remark (`softPenalty += 15`) **and** lowers `cappedEligible = min(cappedEligible, totalLtvCap)`. Immediately afterward, the shortfall check compares `cappedEligible` (now LTV-capped!) against `requestedAmount`. Therefore:
-   - If the LTV shortfall is **≤ 25%**, the lender gets **both** `LTV caps amount... (-15)` **and** `FOIR caps amount at ... (-15)` = **`-30` total**.
-   - If the LTV shortfall is **> 25%**, the lender gets **hard-failed** as **`Ineligible`** with the message `FOIR eligible amount (...) short by >25%` — even when the customer's income was plenty and the gap was strictly caused by LTV!
-2. **Documents checkboxes are UI-only:** Checking/unchecking items under *Documents the customer has* does not filter, penalize, or add remarks. Document requirements are currently managed separately on the **Document Checklist** screen (`src/lib/document-matrix.ts`).
-3. **Vintage check is wired in engine, inactive in UI:** `LenderMatchingScreen.tsx` passes `vintageMonths: 0`.
-4. **Displayed `ltvRange` on multi-property cases:** Only the first property with `value > 0` drives the `LTV` column text, while the `Max Eligible` amount and LTV remark sum across **all** valued properties.
-5. **Single-lender `minCibil === 0` stays `Eligible`:** Unlike empty `loanTypes` (`-5`), missing `minCibil` adds `"CIBIL norm to verify"` without adding any penalty, so it still displays as `Eligible` (note: this also replaces the default `"Meets ... criteria"` message because `reasons.length` is non-zero).
-6. **`tenureMonths` vs `maxTenureYears`:** Soft penalty 7b (`Tenure capped at ...`) only triggers when `lender.maxTenureMonths > 0`; lenders that only define `maxTenureYears` still clamp calculation tenure via `maxMonths`, without emitting the tenure-cap penalty/remark.
-7. **`Log file` handoff:** Clicking **Log file** passes `requestedAmount || m.eligibleAmount`, `cibilScore`, `monthlyIncome`, `tenureYears || m.lender.maxTenureYears || 20`, `loanType`, and the matched lender to create a new application.
-
----
-
-## 9. Practical Worked Examples (Verified Math)
-
-### Example 1 — Clean Home Loan Match (`Eligible`)
-- **Customer:** Home Loan, Salaried, Requested `₹50,00,000`, Tenure `240 mo`, Monthly income `₹1,20,000`, Existing EMI `₹15,000`, CIBIL `775`, City `Ahmedabad`, State `Gujarat`.
-- **Lender (base):** Active, offers Home Loan, accepts Salaried, `minCibil 725`, `minMonthlyIncome 30000`, `coverageAreas "Pan India"`, `minRate 8.5%`, `maxRate 9.5%` (mid `9.0%`), `maxFoir 60%`, `minLoanAmount 5,00,000`, `maxLoanAmount 5,00,00,000`, `maxTenureMonths 360`.
-- **Calculations:**
-  - `maxAllowedTotalEmi` = `1,20,000 × 60%` = `₹72,000`
-  - `availableEmi` = `72,000 - 15,000` = `₹57,000`
-  - `eligibleLoanAmount` (at `9.0%`, `240 mo`) = **`₹63,35,262`**
-  - `proposedEmi` on `₹50,00,000` = **`₹44,986`**
-  - `projectedFoir` = `(15,000 + 44,986) / 1,20,000 × 100` = **`50%`**
-- **Checks:** All pass (`hardFail = false`, `softPenalty = 0`).
-- **Status:** **`Eligible`**
-- **Score:** `100 + (20 - 8.5) - 0` = **`111.5`**
-- **Remark:** `Meets Home Loan ROI, FOIR, LTV, and CIBIL criteria`
-
----
-
-### Example 2 — Multi-Property LAP With Product+Property LTV Override (`Eligible`)
-- **Customer:** `Loan Against Property (LAP)`, Self-employed Business, Requested `₹55,00,000`, Tenure `180 mo`, Monthly income `₹1,80,000`, Existing EMI `₹20,000`, CIBIL `750`, City `Surat`, Properties: **Residential `₹60,00,000`** + **Commercial `₹40,00,000`**.
-- **Lender policy:** Base LTV `50%`, `productPolicies["Loan Against Property (LAP)"]` has `minRate 10%`, `maxRate 11%` (mid `10.5%`), `maxFoir 60%`, `propertyLtvs: { Residential: 65%, Commercial: 55% }`.
-- **Calculations:**
-  - `FOIR eligible` (at `10.5%`, `180 mo`, avail EMI `₹88,000`) = **`₹79,60,927`**
-  - `totalLtvCap` = `(60,00,000 × 65%) + (40,00,000 × 55%)` = `39,00,000 + 22,00,000` = **`₹61,00,000`**
-  - `cappedEligible` = `min(79,60,927, 61,00,000)` = **`₹61,00,000`** (≥ requested `₹55,00,000`)
-  - `proposedEmi` on `₹55,00,000` = **`₹60,797`**
-  - `projectedFoir` = `(20,000 + 60,797) / 1,80,000 × 100` = **`44.9%`**
-- **Display nuance:** `LTV` column shows the `primaryPropType` (`Residential`, `65%`), even though Commercial was evaluated at `55%` in the cap math.
-- **Status:** **`Eligible`** · **Score:** `100 + (20 - 10) - 0` = **`110`**
-
----
-
-### Example 3 — Small Shortfall & Minor CIBIL Gap (`Conditional`)
-- **Customer:** Personal Loan, Salaried, Requested `₹10,00,000`, Tenure `60 mo`, Monthly income `₹60,000`, Existing EMI `₹12,000`, CIBIL `715`, City `Rajkot`.
-- **Lender:** `minCibil 725` (10 pts gap ≤ 20), `minRate 12%`, `maxRate 14%` (mid `13%`), `maxFoir 55%`, `coverageAreas "Pan India"`.
-- **Calculations:**
-  - `availableEmi` = `60,000 × 55% - 12,000` = `₹21,000`
-  - `eligibleLoanAmount` (at `13%`, `60 mo`) = **`₹9,22,952`**
-  - `shortfallPct` = `(10,00,000 - 9,22,952) / 10,00,000 × 100` = **`7.7%`** (≤ 25% → soft penalty!)
-  - `proposedEmi` on `₹10,00,000` = **`₹22,753`**
-  - `projectedFoir` = `(12,000 + 22,753) / 60,000 × 100` = **`57.9%`**
-- **Penalties:** CIBIL 10 pts below (`-15`) + FOIR shortfall (`-15`) = **`-30`**.
-- **Status:** **`Conditional`**
-- **Score:** `65 + (20 - 12) - 30` = **`43`**
-- **Remarks:** `CIBIL 10 pts below norm (725+) · FOIR caps amount at ₹9,22,952`
-
----
-
-### Example 4 — LTV-Driven Shortfall Turning Into Hard Fail (`Ineligible`)
-- **Customer:** LAP, Salaried, Requested `₹45,00,000`, Tenure `180 mo`, Monthly income `₹2,50,000`, Existing EMI `₹0`, CIBIL `780`, Property: Residential `₹50,00,000`.
-- **Lender:** `maxLtv 60%`, `minRate 9%`, `maxRate 11%` (mid `10%`), `maxFoir 65%`.
-- **Calculations:**
-  - `FOIR eligible` = **`₹1,51,21,834`** (plenty of income!)
-  - `ltvCap` = `50,00,000 × 60%` = **`₹30,00,000`**
-  - `cappedEligible` becomes `₹30,00,000`
-  - Because `requestedAmount (45L) > ltvCap (30L)` → **`-15`** + remark `LTV (Residential 60%) caps amount at ₹30,00,000`
-  - Shortfall check uses `cappedEligible (30L)`: `(45L - 30L) / 45L × 100` = **`33.3%`** (> 25%!) → **`hardFail = true`** + remark `FOIR eligible amount (₹30,00,000) short by >25%`
-  - `proposedEmi` on `₹45,00,000` = **`₹48,357`** · `projectedFoir` = **`19.3%`**
-- **Status:** **`Ineligible`** (score: `15 + (20 - 9) - 15` = **`11`**)
-
----
-
-### Example 5 — Ranking & Possible Conditional-vs-Ineligible Score Inversion
-
-| Lender | Status | `minRate` | `rateAdvantage` | `softPenalty` | Final `score` | Rank |
-| --- | --- | --- | --- | --- | --- | --- |
-| Lender A | `Eligible` | `8.5%` | `11.5` | `0` | **`111.5`** | 1 |
-| Lender B | `Eligible` | `9.25%` | `10.75` | `0` | **`110.75`** | 2 |
-| Lender C | `Conditional` | `8.4%` | `11.6` | `15` (CIBIL -10 pts) | **`61.6`** | 3 |
-| Lender E | `Ineligible` | `8.5%` | `11.5` | `0` (CIBIL >20 pts below) | **`26.5`** | **4** |
-| Lender D | `Conditional` | `12%` | `8` | `75` (cov + tenure + ticket + LTV + FOIR) | **`-2.0`** | **5** |
-
-Notice **Lender E (`Ineligible`) ranks above Lender D (`Conditional`)** under the current scoring formula.
-
----
-
-## 10. QA Test Cases Matrix
-
-| ID | Scenario | Input / Setup | Expected Status | Expected Penalty / Remark |
-| --- | --- | --- | --- | --- |
-| TC-01 | Paused lender | `lender.active = false` | Excluded from results | Not shown |
-| TC-02 | Product not offered | `loanTypes: ["Home Loan"]`, request `"Personal Loan"` | `Ineligible` | `Does not offer Personal Loan` |
-| TC-03 | Lender with empty products | `loanTypes: []` | `Conditional` | `-5`, `Loan products to verify` |
-| TC-04 | Legacy profile alias | Lender accepts `["Self-Employed"]`, customer is `"Company / LLP / Partnership"` | `Eligible` | Passes profile check |
-| TC-05 | Profile excluded | Lender accepts `["Salaried"]`, customer is `"NRI"` | `Ineligible` | `Excludes NRI profile` |
-| TC-06 | CIBIL exactly 20 pts below | `minCibil 750`, customer `730` | `Conditional` | `-15`, `CIBIL 20 pts below norm (750+)` |
-| TC-07 | CIBIL 21 pts below | `minCibil 750`, customer `729` | `Ineligible` | `CIBIL below 750` |
-| TC-08 | CIBIL blank on customer | `minCibil 750`, customer `0` | `Eligible` (if else passes) | Skipped |
-| TC-09 | CIBIL norm `0` on lender | `minCibil 0`, customer `600` | `Eligible` (if else passes) | `0` penalty, `CIBIL norm to verify` |
-| TC-10 | Below min income | `minMonthlyIncome 40000`, customer `35000` | `Ineligible` | `Monthly income below ₹40,000` |
-| TC-11 | Regional coverage mismatch | `coverageAreas: "Mumbai, Pune"`, customer city `"Rajkot"`, state `"Gujarat"` | `Conditional` | `-15`, `Coverage (Mumbai, Pune) to verify for Rajkot` |
-| TC-12 | Blank city & state | `coverageAreas: "Mumbai"`, customer city `""`, state `""` | `Eligible` | Skipped |
-| TC-13 | Below min tenure | `minTenureMonths 24`, customer `12 mo` | `Conditional` | `-10`, `Tenure below min 24 months` |
-| TC-14 | Above max tenure | `maxTenureMonths 60`, customer `84 mo` | `Conditional` | `-10`, `Tenure capped at 60 months` (calc uses `60 mo`) |
-| TC-15 | Below min ticket | `minLoanAmount 500000`, requested `300000` | `Ineligible` | `Below min ticket ₹5,00,000` |
-| TC-16 | Above max ticket | `maxLoanAmount 5000000`, requested `6000000` | `Conditional` | `-20`, `Exceeds max ticket ₹50,00,000` (if shortfall ≤ 25%) |
-| TC-17 | LTV override hierarchy | Base `50%`, Lender-Prop `55%`, Product `60%`, Product-Prop `65%` | Uses **`65%`** | Tier 1 (`productPolicies[loanType].propertyLtvs[propType]`) wins |
-| TC-18 | Documents unchecked | All 13 `CUSTOMER_DOCS` unchecked vs all checked | **Identical result** | Documents are not evaluated by `evaluateLenders` |
+| ID | Scenario | Expected Behavior in Revised Engine | Status |
+|---|---|---|---|
+| QA-01 | Missing CIBIL on customer | `cibilProvided = false`; `missingInputs` includes CIBIL; status = `Insufficient Data` (never `Basic Match`). | Covered |
+| QA-02 | Missing monthly income | `monthlyIncomeProvided = false`; `incomeEligibleAmount = 0`; status = `Insufficient Data`. | Covered |
+| QA-03 | Existing EMI blank & unconfirmed | `existingEmiConfirmed = false`; flagged in `missingInputs`; requires amount or explicit `₹0` checkbox. | Covered |
+| QA-04 | LTV-only shortfall > 25% | `FOIR_PASS` + `LTV_CAP_EXCEEDED` (`Conditional`); reason cites LTV cap, never FOIR failure. | Covered |
+| QA-05 | FOIR-only shortfall > 25% | `LTV_PASS` + `FOIR_SHORTFALL_MAJOR` (`Failed` → `Not Matched`); reason cites income/FOIR shortfall. | Covered |
+| QA-06 | Both FOIR and LTV shortfall | Both caps calculated and displayed independently in checks, breakdown grid, and CSV. | Covered |
+| QA-07 | Ranking inversion check | `STATUS_RANK` sorts `Basic Match` > `Conditional` > `Insufficient Data` > `Not Matched` before `score`. | Covered |
+| QA-08 | Missing max FOIR on lender | `foirState = "To Verify"`, `assumedFoirUsed = 60` logged in `assumptions[]`, status = `Insufficient Data`. | Covered |
+| QA-09 | Missing ROI on lender | `rateState = "To Verify"`, `assumedRateUsed = 10.5` logged in `assumptions[]`, status = `Insufficient Data`. | Covered |
+| QA-10 | Missing CIBIL policy on lender | Check outcome = `Not Configured` (`CIBIL_POLICY_TO_VERIFY`); added to `toVerifyItems[]`; never claims CIBIL passed. | Covered |
+| QA-11 | Documents differ | Readiness counts, missing lists, `DOCS_READY`/`DOCS_PENDING`, remarks, and CSV change; credit status & `eligibleAmount` stay unchanged. | Covered |
+| QA-12 | Product override | `resolveEffectivePolicy` resolves product-level ROI, FOIR, LTV, CIBIL, income, ticket, tenure, vintage, and employment types. | Covered |
+| QA-13 | Multi-property collateral | `propertyBreakdowns[]` sums per-property caps; combined LTV text matches calculated total. | Covered |
+| QA-14 | Tenure configured in years only | Normalized once to `maxTenureYears * 12` months for calc, warning (`TENURE_CAPPED`), EMI, and display. | Covered |
+| QA-15 | Vintage requirement | UI supplies `vintageMonths` + `vintageProvided`; triggers `VINTAGE_NOT_PROVIDED`, `VINTAGE_BELOW_NORM`, or `VINTAGE_PASS`. | Covered |
+| QA-16 | Location false positive | Exact normalized token matching prevents partial substring false positives; non-matches become `To Verify`. | Covered |
+| QA-17 | `minLtv` semantics | Documented and surfaced as display-only floor; `maxLtv` is the enforced cap; `minLtv` alone yields `Indicative`. | Covered |
+| QA-18 | Default positive remark | Remarks derive strictly from evaluated `checks[]`; skipped/unconfigured checks are never reported as passed. | Covered |
+| QA-19 | CSV consistency | 23-column CSV mirrors exact on-screen rank, status, independent caps, EMI basis, doc counts, codes, gaps, and assumptions. | Covered |
+| QA-20 | Inactive lender (`active = false`) | Filtered out at the start of `evaluateLenders` before evaluation and ranking. | Covered |

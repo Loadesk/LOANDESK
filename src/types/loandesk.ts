@@ -66,6 +66,14 @@ export interface ProductPolicyOverride {
   maxLtv: number;
   minFoir: number;
   maxFoir: number;
+  minCibil?: number;
+  minMonthlyIncome?: number;
+  minLoanAmount?: number;
+  maxLoanAmount?: number;
+  minTenureMonths?: number;
+  maxTenureMonths?: number;
+  minVintageMonths?: number;
+  employmentTypes?: string[];
   propertyLtvs?: Record<string, PropertyLtvOverride>;
 }
 
@@ -222,33 +230,109 @@ export interface MatchCandidateProperty {
   value: number;
 }
 
+export type MatchStatus =
+  | "Basic Match"
+  | "Conditional"
+  | "Insufficient Data"
+  | "Not Matched";
+
+export type CriterionOutcome =
+  | "Passed"
+  | "Failed"
+  | "Conditional"
+  | "Not Provided"
+  | "Not Configured"
+  | "To Verify"
+  | "Not Applicable";
+
+export type PolicyVerificationState =
+  | "Verified"
+  | "Indicative"
+  | "Not Configured"
+  | "To Verify";
+
+export interface MatchCriterionCheck {
+  code: string;
+  criterion: string;
+  outcome: CriterionOutcome;
+  detail: string;
+  source?: string;
+}
+
+export interface PropertyLtvBreakdown {
+  type: string;
+  value: number;
+  minLtv: number;
+  maxLtv: number;
+  capAmount: number;
+  source: string;
+  state: PolicyVerificationState;
+}
+
+export interface DocumentReadiness {
+  requiredCount: number;
+  availableDocs: string[];
+  missingMandatoryDocs: string[];
+  missingConditionalDocs: string[];
+  loginPendingDocs: string[];
+  stageSummary: string;
+}
+
 export interface MatchCandidateProfile {
   loanType: LoanType;
   employmentType: EmploymentType;
   monthlyIncome: number;
+  monthlyIncomeProvided?: boolean;
   existingEmi: number;
+  existingEmiConfirmed?: boolean;
   requestedAmount: number;
+  requestedAmountProvided?: boolean;
   tenureYears: number;
+  tenureProvided?: boolean;
   cibilScore: number;
+  cibilProvided?: boolean;
   vintageMonths: number;
+  vintageProvided?: boolean;
   city?: string;
   stateName?: string;
   propertyValue?: number;
   properties?: MatchCandidateProperty[];
+  documentsHeld?: string[];
 }
 
 export interface LenderMatchResult {
   lender: Lender;
-  status: "Eligible" | "Conditional" | "Ineligible";
+  status: MatchStatus;
   score: number;
+  rank: number;
   eligibleAmount: number;
+  incomeEligibleAmount: number;
+  ltvEligibleAmount: number | null;
+  ticketEligibleAmount: number | null;
+  tenureEligibleMonths: number | null;
+  limitingFactor: string;
+  availableEmi: number;
+  assumedRateUsed: number | null;
+  assumedFoirUsed: number | null;
   proposedEmi: number;
-  projectedFoir: number;
+  proposedEmiBasis: "Requested Amount" | "Indicative Eligible Amount" | "Not Assessed";
+  projectedFoir: number | null;
   rateRange: string;
+  rateState: PolicyVerificationState;
   ltvRange: string;
+  ltvState: PolicyVerificationState;
   foirRange: string;
+  foirState: PolicyVerificationState;
+  propertyBreakdowns: PropertyLtvBreakdown[];
+  checks: MatchCriterionCheck[];
+  reasonCodes: string[];
   reasons: string[];
+  missingInputs: string[];
+  toVerifyItems: string[];
+  assumptions: string[];
+  documentReadiness: DocumentReadiness;
   policySummary: string;
+  rankExplanation: string;
 }
 
 export interface DocumentAnalysisField {

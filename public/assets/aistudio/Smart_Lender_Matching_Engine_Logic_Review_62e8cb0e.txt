@@ -1,0 +1,130 @@
+SMART LENDER
+MATCHING ENGINE
+Current Implementation Review, Logic Mismatches & Corrective Specification
+Prepared for product owner and development team
+26 December 2026
+
+Purpose: Document the mismatches between the current lender-matching implementation and the intended decision workflow. This is a review and proposed correction document only. It does not represent code changes or approval to deploy.
+
+1. Executive Summary
+The current engine already contains useful building blocks: active-lender filtering, product and borrower-profile checks, policy overrides, EMI/FOIR calculations, property-wise LTV caps, lender ticket checks, result remarks and CSV export. The principal issue is not that the engine must be rebuilt; it is that some inputs, calculations, statuses and ranking rules are not consistently connected.
+The most important risks are:
+* Incomplete customer information can be treated as if it passed eligibility checks.
+* The documents selected on the screen are not passed into the matching engine.
+* An LTV-driven shortfall can incorrectly be reported as a FOIR failure.
+* The score-based sort can rank an Ineligible lender above a Conditional lender.
+* Missing lender policy values can silently become assumed calculation values.
+* The current status model does not distinguish a genuine match from a result that cannot yet be assessed.
+Recommendation: retain the existing architecture, but first correct input validation, independent eligibility calculations, document matching, status assignment and ranking. Treat policy gaps as 'To Verify' rather than silently assuming a lender rule.
+2. Scope and Current Implementation Reviewed
+The source specification supplied for review describes the current implementation in the following files:
+LayerFileCurrent responsibilityMatching enginesrc/lib/lender-matching.tsEffective policy resolution, lender evaluation and formatting.Financial calculationssrc/lib/loan-math.tsEMI, eligibility, amount parsing, INR formatting and CSV export.User interfacesrc/components/screens/LenderMatchingScreen.tsxCustomer input form, results, comparison and export.Typessrc/types/loandesk.tsLender, policy override, candidate profile and match result types.
+The findings below describe the behaviour documented in the supplied implementation specification. Recommendations are proposed target behaviour and should be confirmed with the product owner before development.
+3. Detailed Logic Mismatches and Recommended Corrections
+01. Customer documents are not connected to matching
+Current behaviour: The UI maintains checkedDocs for the 13 document checkboxes, but checkedDocs is not passed to evaluateLenders. Selections therefore do not affect status, score, eligible amount, remarks or CSV output.
+Recommended correction: Pass the customer’s available-document set into the matching process. Compare it with each lender/product’s required documents. Show lender-wise available, missing and conditional documents. Do not treat a missing document as a credit-policy rejection unless the lender policy explicitly makes it mandatory at the matching stage.
+Expected outcome: Result should separately show eligibility fit and document readiness. Example: 'Basic Match – 2 documents pending' or 'Conditional – bank statement required'.
+02. Missing customer information can still produce Eligible
+Current behaviour: Blank CIBIL, income, city/state, tenure, requested amount and property value can skip checks. Existing EMI defaults to zero. A blank tenure may default to the lender maximum. The engine can therefore display Eligible without enough information to establish eligibility.
+Recommended correction: Add mandatory-field validation by loan product. Missing values must not be interpreted as successful checks. Distinguish Not Provided, Not Applicable and zero. Require explicit confirmation before treating existing EMI as zero. Apply product-specific required fields (for example, property value for secured products).
+Expected outcome: Where a material input is missing, return Insufficient Data and list exactly what is needed. Do not show a definitive positive eligibility status.
+03. LTV shortfall is incorrectly mixed with FOIR shortfall
+Current behaviour: The engine first reduces cappedEligible using the LTV cap, then uses that same cappedEligible amount in the income shortfall test. A loan amount that exceeds LTV by more than 25% can therefore trigger a hard failure with a FOIR message even when income capacity is sufficient.
+Recommended correction: Maintain separate values: incomeEligibleAmount (FOIR/income), ticketEligibleAmount, ltvEligibleAmount and finalEligibleAmount. Run FOIR shortfall only against incomeEligibleAmount. Run LTV shortfall only against ltvEligibleAmount. Use separate remarks and separate reason codes.
+Expected outcome: The lender may be 'Conditional – requested amount exceeds LTV cap' rather than 'Not Matched – FOIR failure'. Example in the source spec: LAP request ?45 lakh; property ?50 lakh; LTV 60% gives ?30 lakh cap, while FOIR capacity is about ?1.51 crore. The mismatch is LTV, not FOIR.
+04. Ranking can put Ineligible above Conditional
+Current behaviour: The current score adds rate advantage and subtracts penalties from a status base. A Conditional lender with many penalties can score below an Ineligible lender.
+Recommended correction: Use a status-first sort. Recommended order: Basic Match, Conditional, Insufficient Data, Not Matched. Only compare ROI, eligible amount, tenure, fees and other suitability factors within the same status group. Never allow a cheaper ROI to promote a Not Matched lender above a viable lender.
+Expected outcome: Ranking becomes explainable and consistent with the actual match status. Keep the numeric score as a secondary tie-breaker only within a status band.
+05. Missing lender policy values are silently assumed
+Current behaviour: The specification records defaults such as 60% max FOIR, 10.5% midpoint ROI and 12% base rate for ranking. A missing CIBIL norm can add an informational remark but no penalty; missing LTV can skip the cap; empty employmentTypes can accept all profiles.
+Recommended correction: Represent each policy field with a value and verification state, e.g. Verified, Indicative, Not Available, To Verify. Do not silently use assumed values as confirmed lender policy. If an estimate is required for a calculation, label it as an assumption and show its source/date.
+Expected outcome: Results must distinguish 'verified match' from 'provisional estimate'. Missing material policy should generally produce Conditional or Insufficient Data, not a definitive Basic Match.
+06. Product-wise policy overrides are incomplete
+Current behaviour: Product overrides are documented for ROI, FOIR and LTV. Ticket size, tenure, CIBIL, minimum income, vintage, accepted profiles and coverage remain lender-level only.
+Recommended correction: Confirm which criteria genuinely vary by loan product. If they do, add product-level overrides with the same precedence model. Define whether property-level overrides apply only to LTV or to any other secured-loan criteria.
+Expected outcome: A lender’s Home Loan criteria should not automatically be applied to LAP or Personal Loan if the lender has separate product rules.
+07. Location matching uses substring logic
+Current behaviour: Coverage areas are split into text tokens and compared using bidirectional substring matching. This can create false positives or miss spelling/abbreviation variants.
+Recommended correction: Normalize city/state names and use a controlled location master. Prefer PIN-code ranges, explicit city/state IDs or a verified coverage list. Keep 'Pan India' as an explicit policy flag, not a fuzzy text match.
+Expected outcome: The system should explain the exact matched city, state or PIN coverage and mark uncertain mappings for verification.
+08. Multiple-property LTV display does not match calculation
+Current behaviour: The calculation sums LTV caps across every valued property, but the displayed LTV range is based only on the first valued property.
+Recommended correction: Display a property-wise LTV breakdown: property type, value, applicable LTV %, lender cap, and total combined LTV cap. State whether the lender permits aggregation and whether all properties can be accepted as collateral together.
+Expected outcome: Users can reconcile the displayed eligible amount with each security asset. Do not show a single-property LTV range as if it explains a multi-property calculation.
+09. Vintage is supported by the engine but inactive in the UI
+Current behaviour: The UI always passes vintageMonths: 0. Therefore, lender minimum vintage criteria never trigger in normal screen use.
+Recommended correction: Add the relevant vintage input based on applicant type (business vintage, professional practice vintage or employment vintage where relevant). Validate the unit and map it to the lender’s policy definition.
+Expected outcome: Vintage criteria become operational and the result can show a clear pass, exception or missing-information status.
+10. Tenure handling is inconsistent
+Current behaviour: The effective calculation can fall back from maxTenureMonths to maxTenureYears × 12 or 240 months. However, the above-maximum warning checks only maxTenureMonths. A lender configured only in years may clamp tenure without a warning.
+Recommended correction: Normalize lender tenure to one canonical month value when policy is saved. Use the same normalized value for calculation, validation, display and remarks. Do not silently replace a blank customer tenure with the lender maximum.
+Expected outcome: The same tenure limit should drive the EMI calculation and the visible exception message.
+11. Minimum LTV is captured but not clearly enforced
+Current behaviour: The specification lists minLtv and maxLtv in policy resolution, but the documented amount-cap calculation uses maxLtv. No separate minimum-LTV enforcement is described.
+Recommended correction: Clarify the business meaning of minimum LTV. If it represents a minimum collateral contribution/loan-to-value threshold, define the exact test and whether it is a hard rule or advisory. If it is only display information, rename or document it to avoid implying it is enforced.
+Expected outcome: The UI and engine must agree on what minLTV means; otherwise users may believe a criterion is checked when it is not.
+12. Default positive remark can overstate checks completed
+Current behaviour: When no reasons are generated, the engine adds a statement that the lender meets ROI, FOIR, LTV and CIBIL criteria. Some of those checks may have been skipped because information or lender policy was blank.
+Recommended correction: Generate remarks from individual check outcomes. Use Passed, Failed, Not Provided, Not Configured and To Verify states. Only say a criterion is met when both customer data and lender policy exist and the comparison was actually performed.
+Expected outcome: No result should claim a CIBIL or LTV pass when the relevant threshold or customer information is missing.
+13. Status terminology is not aligned to the intended workflow
+Current behaviour: The current engine uses Eligible, Conditional and Ineligible. It does not implement a separate Insufficient Data status. The product requirement discussed for this engine uses Basic Match, Conditional, Not Matched and Insufficient Data.
+Recommended correction: Adopt the four agreed statuses and document exact status rules. Basic Match means all mandatory checks were actually evaluated and passed. Conditional means an exception, negotiable mismatch or pending verification exists. Not Matched means a confirmed mandatory criterion failed. Insufficient Data means a material input or policy is missing, so the engine cannot reach a reliable conclusion.
+Expected outcome: The same status vocabulary should appear in results, filters, dashboards, exports and lender comparison.
+14. FOIR, projected EMI and eligibility should be shown as separate concepts
+Current behaviour: The engine calculates income eligibility, capped eligibility and projected FOIR, but the combined caps and requested-amount EMI can make the reason for the final amount difficult to interpret.
+Recommended correction: Show monthly income, existing EMI, permitted FOIR, available EMI, assumed/verified ROI, tenure, proposed EMI and projected FOIR. Show income-based amount, LTV cap, lender ticket cap and final indicative amount separately. State whether proposed EMI is calculated on requested amount or recommended amount.
+Expected outcome: Users can understand whether the constraint is income, collateral, ticket size or product policy, and can explain the recommendation to the borrower.
+4. Recommended Corrected Matching Workflow
+StageRequired logicStep 1 – Validate customer inputsCheck mandatory fields by loan product and applicant profile. Identify missing, invalid and not-applicable fields. If material inputs are missing, mark the result Insufficient Data.Step 2 – Select active lendersExclude inactive/paused lenders. Retain a clear reason if a lender is excluded from the active matching pool.Step 3 – Resolve the correct lender policyResolve base, product and property-specific policy using documented precedence. Preserve the source and verification state for each criterion.Step 4 – Check product and borrower fitCheck product availability, employment/applicant profile, geography, minimum income, CIBIL and vintage. Separate confirmed hard rules from negotiable exceptions.Step 5 – Calculate income eligibilityCalculate permitted total EMI, available EMI after existing obligations, indicative EMI and income-based eligible amount using an explicit ROI and tenure assumption.Step 6 – Calculate collateral eligibilityCalculate property-wise LTV caps and combined collateral cap only where aggregation is permitted. Keep this calculation independent from FOIR.Step 7 – Apply ticket and tenure constraintsApply minimum/maximum ticket and tenure rules independently. Explain which constraint limits the amount.Step 8 – Match documentsCompare customer-held documents against lender/product requirements. Show missing documents and whether each is mandatory before login, sanction or disbursement.Step 9 – Assign statusAssign Basic Match, Conditional, Not Matched or Insufficient Data based on completed checks and verified criteria.Step 10 – Rank and explainSort by status first, then compare suitability factors within the same status group. Display reasons, policy source, assumptions and data gaps.Step 11 – Export and handoffEnsure CSV/application handoff carries the same customer data, status, reason codes, calculations, missing documents and policy version shown on screen.
+5. Proposed Status Definitions
+StatusDefinitionExampleBasic MatchAll material customer data and lender policy are available; all mandatory criteria evaluated and passed; no unresolved exception.Product, profile, CIBIL, income, FOIR, LTV, ticket, tenure and coverage checks passed.ConditionalPotentially suitable, but one or more negotiable exceptions, pending documents or policy confirmations remain.Requested amount exceeds LTV cap; minor CIBIL deviation; coverage or lender policy requires RM confirmation.Not MatchedA confirmed mandatory lender criterion fails and cannot be treated as a negotiable exception.Product not offered; excluded applicant profile; confirmed CIBIL below hard cutoff; confirmed minimum ticket failure.Insufficient DataA material customer input or lender policy is missing, so the engine cannot reliably determine fit.CIBIL not entered; income missing for an unsecured loan; secured-property value missing; lender threshold not configured.
+6. Calculation Separation – Required Data Model
+Do not use one cappedEligible variable to represent several independent eligibility constraints. Maintain at least these values:
+CalculationMeaningUseincomeEligibleAmountMaximum amount supported by income/FOIR and EMI capacity.FOIR shortfall and income-based assessment only.ltvEligibleAmountMaximum amount supported by accepted collateral and applicable LTV.LTV shortfall and collateral assessment only.ticketEligibleAmountAmount permitted by lender minimum/maximum ticket policy.Ticket-size check only.tenureEligibleMonthsPermitted tenure after lender minimum/maximum constraints.EMI calculation and tenure exception.finalIndicativeEligibleAmountAmount after applying all relevant independent caps.Display as indicative amount, with limiting factor disclosed.
+Illustrative combination: finalIndicativeEligibleAmount = minimum of the applicable positive caps. A missing cap must remain 'not configured' rather than being treated as an unlimited confirmed policy. Minimum-ticket failures should be assessed separately rather than hidden inside a minimum() calculation.
+7. Policy Data and Override Controls
+* Define a single, documented precedence order for lender base policy, product override and product-plus-property override.
+* Resolve each field independently unless the business rule explicitly requires a paired override. Avoid replacing both minLTV and maxLTV merely because one value is present unless that is the intended rule.
+* Store policy verification status, source, effective date, last reviewed date and the person who confirmed it.
+* Distinguish zero from blank and from 'not applicable'. These values must not have the same meaning.
+* Normalize rates, FOIR, LTV, ticket size and tenure units at data-entry time.
+* Define whether an empty accepted-profile list means 'all profiles' or 'not configured'. Do not silently assume all profiles unless confirmed.
+* Add product-specific policy fields only where lender policy genuinely varies by product; document which criteria remain lender-wide.
+8. Development Priority
+PriorityWork itemReasonP0 – CriticalMandatory input validation and Insufficient Data statusPrevents false positive lender matches.P0 – CriticalSeparate FOIR and LTV eligibility calculationsPrevents incorrect rejection reasons and hard failures.P0 – CriticalStatus-first rankingPrevents Not Matched lenders appearing above viable options.P0 – CriticalPolicy assumptions and missing values marked To VerifyPrevents unverified lender policy being represented as fact.P1 – HighConnect documents to lender/product document matrixMakes document readiness meaningful and improves handoff.P1 – HighCorrect status vocabulary and reason-code frameworkCreates consistent results across UI, CSV and dashboard.P1 – HighNormalize tenure and clarify minLTVEnsures consistent calculations and policy interpretation.P2 – MediumProduct-wise overrides for additional criteriaImproves accuracy where lenders vary by product.P2 – MediumLocation master / PIN coverageReduces false positive and false negative geography matches.P2 – MediumVintage input and multiple-property LTV displayCloses gaps in input coverage and explainability.P2 – MediumCalculation transparency and export/handoff alignmentMakes results auditable and operationally useful.
+9. Minimum QA and Acceptance Test Matrix
+IDScenarioSetupAcceptance expectationQA-01Missing CIBIL on customerLender has min CIBIL; customer CIBIL blankInsufficient Data or clearly marked pending verification; never Basic Match.QA-02Missing monthly incomeIncome-dependent loan; income blankInsufficient Data; no assumed income capacity.QA-03Existing EMI not confirmedExisting EMI blankPrompt/flag as not provided; do not silently assume zero.QA-04LTV-only shortfall >25%FOIR capacity exceeds request; LTV cap below request by >25%Conditional due to LTV; no FOIR hard-fail reason.QA-05FOIR-only shortfall >25%LTV cap exceeds request; income capacity below request by >25%Not Matched or Conditional according to approved FOIR exception policy; reason must say FOIR.QA-06Both FOIR and LTV shortfallBoth independent caps below requested amountShow both constraints separately and assign status per approved rules.QA-07Ranking inversionConditional lender has many penalties; Not Matched lender has low ROIAll Conditional lenders rank above Not Matched lenders.QA-08Missing max FOIRLender max FOIR blankMark To Verify; do not silently treat 60% as verified.QA-09Missing ROILender ROI blankMark To Verify; any estimate clearly labelled; no false confirmed rate comparison.QA-10Missing CIBIL policyLender min CIBIL blankCIBIL check = Not Configured; no claim that CIBIL passed.QA-11Documents differSame customer and lender; document selections changedDocument readiness and missing-doc remarks change; financial eligibility does not change unless policy says otherwise.QA-12Product overrideDifferent products have different lender criteriaCorrect product override is used for each product.QA-13Multi-property collateralResidential and commercial properties with different LTV limitsProperty-wise caps and combined cap are displayed and reconcile to final amount.QA-14Tenure configured in years onlymaxTenureYears populated; maxTenureMonths blankCalculation, warning, display and EMI all use the same normalized maximum.QA-15Vintage requirementLender min vintage configured; candidate vintage below itVintage check executes using actual UI value and shows the correct outcome.QA-16Location false positiveSimilar/partial city names in different statesNo match unless normalized location/PIN coverage confirms it.QA-17Min LTV semanticsLender minLTV populatedTest demonstrates the approved meaning and whether it is enforced or display-only.QA-18Default positive remarkOne or more checks skipped or policy missingNo generic 'meets all criteria' remark unless every named check was actually evaluated and passed.QA-19CSV consistencyExport a result with exceptions and missing dataCSV status, calculations, reason codes and missing fields match the screen.QA-20Inactive lenderactive=falseLender is excluded and not included in ranked results.
+10. Required Result Presentation
+Each lender result should provide a clear and auditable summary:
+* Status and status explanation.
+* Product and borrower-profile fit.
+* ROI range, whether verified, and source/effective date.
+* FOIR limit, existing EMI, available EMI, proposed EMI and projected FOIR.
+* Income-based eligible amount, LTV cap, ticket cap and final indicative eligible amount.
+* Property-wise collateral/LTV calculation where applicable.
+* CIBIL, minimum income, vintage, location and tenure outcomes.
+* Documents available, missing and required stage (login / sanction / disbursement).
+* Assumptions and all To Verify items.
+* A concise reason explaining why this lender ranks here.
+11. Developer Instruction – Review Before Coding
+I have reviewed the current Smart Lender Matching Engine implementation specification. Please do not modify the application immediately. First prepare a proposed technical design addressing the following:
+
+1. Add mandatory customer-input validation and an Insufficient Data status.
+2. Connect customer-held documents with lender/product-wise document requirements.
+3. Separate income/FOIR, LTV, ticket-size and tenure calculations. An LTV shortfall must never be reported as a FOIR failure.
+4. Rank by status group first: Basic Match, Conditional, Insufficient Data, Not Matched. Compare ROI and suitability only within the same status group.
+5. Remove silent assumptions for missing lender policy. Add Verified / Indicative / Not Available / To Verify states and show assumptions explicitly.
+6. Review product-specific overrides, location matching, tenure normalization, vintage input, multi-property LTV and minimum-LTV meaning.
+7. Replace generic positive remarks with criterion-level outcomes. A check that was skipped must not be described as passed.
+8. Ensure screen, comparison table, CSV export and application handoff use the same status, calculations, reason codes and missing-data information.
+
+For every proposed change, provide: current behaviour, target rule, data/type changes, UI changes, calculation impact, migration impact, and test cases. Submit the corrected workflow and acceptance tests for approval before implementing.
+12. Review Boundary and Important Note
+This document is based on the supplied 'Lender Matching Engine — Complete Specification, Rules & Test Cases', which describes the exact current implementation and states that no code has been changed. The corrections and target workflow in this report are recommendations for product/developer review, not verified facts about lender credit policy. Actual lender rules must be confirmed from current lender policy documents or authorized lender/RM confirmation before being represented as verified.
+SMART LENDER MATCHING ENGINE | LOGIC REVIEW
+
+Internal product / developer review • Prepared 26 December 2026
+

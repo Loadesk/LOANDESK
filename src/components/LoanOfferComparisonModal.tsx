@@ -15,6 +15,7 @@ import {
 import { getRequiredDocuments } from "../lib/document-matrix";
 import { resolveEffectivePolicy } from "../lib/lender-matching";
 import { calculateEMI, formatINR, parseAmountInput } from "../lib/loan-math";
+import { generateOfferComparisonPdf } from "../lib/offer-comparison-pdf";
 import { buildWhatsAppUrl } from "../lib/whatsapp-share";
 import type { LenderMatchResult } from "../types/loandesk";
 
@@ -113,15 +114,18 @@ function getDefaultRate(match: LenderMatchResult, loanType: string, propertyType
 }
 
 function getDefaultHighlight(match: LenderMatchResult): string {
-  if (match.status === "Eligible") {
+  if (match.status === "Basic Match") {
     const note = match.lender.notes?.trim();
     if (note && note.length <= 75) return note;
-    return "Strong profile fit · Smooth login & sanction";
+    return "Strong profile fit · All mandatory criteria passed";
   }
   if (match.status === "Conditional") {
-    return "Subject to bank policy & final verification";
+    return "Subject to lender policy exception & final verification";
   }
-  return "Indicative comparison · Verify norms before login";
+  if (match.status === "Insufficient Data") {
+    return "Complete missing data / policy checks before login";
+  }
+  return "Indicative comparison · Mandatory criterion not met";
 }
 
 interface BankOverride {
@@ -184,6 +188,7 @@ export function LoanOfferComparisonModal({
   const [copied, setCopied] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, BankOverride>>({});
   const [isPrinting, setIsPrinting] = useState(false);
+  const [pdfState, setPdfState] = useState<"idle" | "saved" | "error">("idle");
 
   const primaryProp = properties.find((p) => p.value > 0) || properties[0];
   const totalPropValue = properties.reduce((sum, p) => sum + (p.value || 0), 0);
@@ -230,6 +235,9 @@ export function LoanOfferComparisonModal({
     if (!open) {
       setRecommendationDirty(false);
       setCopied(false);
+      setPdfState("idle");
+      document.body.classList.remove("offer-pdf-printing");
+      setIsPrinting(false);
     }
   }, [open]);
 
@@ -240,7 +248,13 @@ export function LoanOfferComparisonModal({
 
   const effectiveTenureMonths = useMemo(() => {
     if (tenureMonths > 0) return tenureMonths;
-    const firstMax = selectedMatches[0]?.lender.maxTenureMonths || 0;
+    const first = selectedMatches[0]?.lender;
+    const firstMax =
+      first && first.maxTenureMonths > 0
+        ? first.maxTenureMonths
+        : first && first.maxTenureYears > 0
+          ? Math.round(first.maxTenureYears * 12)
+          : 0;
     if (firstMax > 0) return Math.min(firstMax, 180);
     return 180;
   }, [tenureMonths, selectedMatches]);
@@ -273,13 +287,13 @@ export function LoanOfferComparisonModal({
       const ltvLabel =
         eff.maxLtv > 0
           ? `${eff.maxLtv}%`
-          : m.ltvRange !== "to verify"
+          : m.ltvRange.toLowerCase() !== "to verify"
             ? m.ltvRange
             : "To verify";
       const foirLabel =
         eff.maxFoir > 0
           ? `${eff.maxFoir}%`
-          : m.foirRange !== "to verify"
+          : m.foirRange.toLowerCase() !== "to verify"
             ? m.foirRange
             : "To verify";
 
@@ -448,6 +462,49 @@ export function LoanOfferComparisonModal({
     }
   };
 
+  const handleDownloadPdf = () => {
+    try {
+      generateOfferComparisonPdf({
+        firmName: branding.firmName.trim() || "Loan Advisory Services",
+        brandingSubtitle,
+        advisorName: branding.advisorName.trim(),
+        dateText: formatTodayDate(),
+        applicantName: applicantName.trim(),
+        loanType,
+        requestedAmount,
+        tenureCompact: formatTenureCompact(effectiveTenureMonths),
+        locationDisplay,
+        employmentType,
+        propertyDisplay,
+        columns: columns.map((col) => ({
+          lenderName: col.match.lender.name,
+          status: col.match.status,
+          badges: col.badges,
+          isTopPick: col.isTopPick,
+          amount: col.amount,
+          rate: col.rate,
+          tenureShort: formatTenureShort(col.tenureMonths),
+          emi: col.emi,
+          ltvLabel: col.ltvLabel,
+          foirLabel: col.foirLabel,
+          feeNote: col.feeNote,
+          totalInterest: col.totalInterest,
+          totalRepayment: col.totalRepayment,
+          highlight: col.highlight,
+          internalRemarks: col.match.reasons.join(" · "),
+        })),
+        recommendation: effectiveRecommendation.trim(),
+        docs: displayDocs,
+        hideInternalRemarks,
+      });
+      setPdfState("saved");
+      setTimeout(() => setPdfState("idle"), 2500);
+    } catch {
+      setPdfState("error");
+      setTimeout(() => setPdfState("idle"), 3000);
+    }
+  };
+
   const handlePrintPdf = () => {
     setIsPrinting(true);
     document.body.classList.add("offer-pdf-printing");
@@ -459,16 +516,15 @@ export function LoanOfferComparisonModal({
     };
 
     window.addEventListener("afterprint", cleanup);
-    // Give React one tick to mount the portal sheet cleanly before opening print dialog
-    setTimeout(() => {
-      window.print();
-      // Fallback cleanup in case a browser doesn't fire afterprint
-      setTimeout(() => {
-        if (document.body.classList.contains("offer-pdf-printing")) {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        try {
+          window.print();
+        } catch {
           cleanup();
         }
-      }, 1500);
-    }, 60);
+      });
+    });
   };
 
   const updateOverride = (lenderId: string, patch: Partial<BankOverride>) => {
@@ -648,6 +704,21 @@ export function LoanOfferComparisonModal({
             </tr>
           </thead>
           <tbody>
+            <tr>
+              <td className="border border-slate-300 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700">
+                Match Status
+              </td>
+              {columns.map((col) => (
+                <td
+                  key={col.match.lender.id}
+                  className={`border border-slate-300 px-3 py-2 text-center font-semibold text-slate-800 ${
+                    col.isTopPick ? "bg-[#f6f9ff]" : ""
+                  }`}
+                >
+                  {col.match.status}
+                </td>
+              ))}
+            </tr>
             <tr>
               <td className="border border-slate-300 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700">
                 Max Eligible / Offered
@@ -905,14 +976,35 @@ export function LoanOfferComparisonModal({
                 type="button"
                 onClick={handlePrintPdf}
                 disabled={isPrinting}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#183f7e] px-4 py-2 text-xs font-semibold text-white hover:bg-[#133264] disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
               >
-                {isPrinting ? (
-                  <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white cursor-pointer transition-colors ${
+                  pdfState === "saved"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : pdfState === "error"
+                      ? "bg-rose-600 hover:bg-rose-700"
+                      : "bg-[#183f7e] hover:bg-[#133264]"
+                }`}
+              >
+                {pdfState === "saved" ? (
+                  <Check className="w-3.5 h-3.5" />
                 ) : (
                   <FileDown className="w-3.5 h-3.5" />
                 )}
-                <span>Download PDF / Print</span>
+                <span>
+                  {pdfState === "saved"
+                    ? "PDF Downloaded"
+                    : pdfState === "error"
+                      ? "Retry PDF"
+                      : "Download PDF"}
+                </span>
               </button>
 
               <button
